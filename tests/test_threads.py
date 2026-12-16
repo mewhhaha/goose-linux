@@ -140,6 +140,50 @@ def check_queue(compiler, stage, source, goosew):
     return 0
 
 
+def truncated_startup():
+    # Memory64 with one 64 KiB page. The source has only one byte left
+    # at 65535, but thread_spawn declares two. Reject before clone.
+    def section(tag, data):
+        return bytes([tag, len(data)]) + data
+
+    types = bytes.fromhex("04 60047f7e7f7f017e 600000 60017f017e 60037f7e7f00")
+    imp = b"\x01\x05goose\x0cthread_spawn\0\0"
+    exports = b"\x03\x06_start\0\x01\x12goose.packet_alloc\0\x02\x0cgoose.worker\0\x03"
+    start = bytes.fromhex("00 4100 42ffff03 4102 4100 1000 1a 0b")
+    return (b"\0asm\1\0\0\0" + section(1, types) + section(2, imp) +
+            section(3, b"\3\1\2\3") + section(5, b"\1\4\1") + section(7, exports) +
+            section(10, bytes([3, len(start)]) + start + bytes.fromhex("04 0042010b 02 000b")))
+
+
+def check_startup(compiler, stage, goosew):
+    wasm = stage / "startup.wasm"
+    elf = stage / "startup.elf"
+    subprocess.run([goosew, ROOT / "src/startup_probe.goose", "--target", "wasm-direct",
+                    "--wasm-memory64", "--wasm-max-pages", "65535", "--no-daemon",
+                    build.OPT, "-o", wasm], check=True)
+    opts = ["--baseline"] if build.OPT == "-O0" else []
+    link = [compiler, wasm, "--backend", "x64", "--guard-pages", *opts, "-o", elf]
+    for truncated in (False, True):
+        if truncated:
+            wasm.write_bytes(truncated_startup())
+        subprocess.run(link, check=True, timeout=30)
+        elf.chmod(0o700)
+        static_elf(elf)
+        for size in ([2] if truncated else [65536, 65537, 156171, 262144, 262145]):
+            source = b"" if truncated else bytes(i % 251 for i in range(size-8))
+            trace = stage / "startup.trace"
+            run = subprocess.run(["strace", "-qq", "-o", trace, "-e", "clone,wait4", elf],
+                                 input=source, capture_output=True, timeout=6)
+            calls = trace.read_text()
+            if truncated or size > 262144:
+                if (run.returncode, run.stdout, run.stderr) != (1, b"", b"Host: host failure\n") or calls:
+                    raise AssertionError((size, run.returncode, run.stderr, calls))
+            elif (run.returncode or run.stdout != source or run.stderr or
+                  calls.count("clone(") != 1 or "WEXITSTATUS(s) == 0" not in calls):
+                raise AssertionError((size, run.returncode, len(run.stdout), run.stderr, calls))
+            print("startup", "truncated" if truncated else size, "status", run.returncode)
+
+
 def test():
     build.OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build.OUT) as work:
@@ -161,6 +205,7 @@ def test():
         wrapper = stage / "private-link"
         wtime.write_launcher(wrapper, driver.name)
         check_linker(wrapper, stage)
+        check_startup(wrapper, stage, goosew)
         return check_queue(wrapper, stage, ROOT / "src/queue_probe.goose", goosew)
 
 

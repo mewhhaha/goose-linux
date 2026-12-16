@@ -11,10 +11,35 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from test_threads import build, static_elf
 
-REV = "9170a8417d3c09fe2e5ea575591e332bc954f185"
+REV = "2ff41ea73d826207d7927d67f47991ac834d5073"
+
+
+def pool(tree, profile, affinity, native):
+    # The pinned comparison runs a second linker to diagnose its old
+    # startup limit. Remove only that negative control and length logging.
+    path = tree / "tests/dd/slots.py"
+    code = path.read_text()
+    code = (code[:code.index("        # Start the unmodified scheduler")] +
+            code[code.index("        proc = stack.enter_context"):])
+    code = (code[:code.index("        sizes = struct.unpack")] +
+            '        assert proc.stderr.read() == b""\n' +
+            code[code.index("        assert os.eventfd_read(notify) == 1"):])
+    path.write_text(code.replace("DD startup experiment", "shared scheduler DD startup"))
+    affinity.install = build.install_runner_bindings
+    import compare
+    candidate = native.build(profile, "dd_pool")
+    static_elf(candidate)
+    compare.build_reference()
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        compare.certificates(directory)
+        expected = compare.expected_worker(compare.oracle(directory, compare.FIXED))
+        compare.slots(candidate, directory, compare.payload(), expected, profile)
 
 
 def test(repo):
+    if not __debug__:
+        raise SystemExit("assertions required")
     data = subprocess.check_output(["git", "-C", repo, "archive", REV])
     with tempfile.TemporaryDirectory() as work:
         tree = Path(work)
@@ -38,11 +63,12 @@ def test(repo):
             stage = Path(tmp)
             driver = native.linker(stage, build.OPT, bindings=build.install_runner_bindings)
             affinity.check(driver, stage, profile)
-            compilers = [("affinity", driver, ["--guard-pages"])]
+            compilers = [("scheduler", driver, ["--guard-pages"])]
             for case, expected in (("control", b"capacity\n"), ("marker", b""), ("probe", b"received\n")):
                 if thread_probe.probe(stage, profile, compilers, case, expected):
                     raise AssertionError(f"{case} blocked with the extended linker")
-                static_elf(stage / f"{case}-affinity")
+                static_elf(stage / f"{case}-scheduler")
+        pool(tree, profile, affinity, native)
         return 0
 
 

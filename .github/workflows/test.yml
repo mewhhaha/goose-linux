@@ -33,5 +33,6 @@ jobs:
         run: echo '::notice::L12, L14 and L18 NOT RUN here. Requires a separate private goose-sqlite checkout. See SPEC.md.'
       - run: python3 tests/test_threads.py
       - run: python3 tests/audit.py src/queue_probe.goose
+      - run: python3 tests/audit.py src/startup_probe.goose
       - run: python3 integration/test_scheduler.py
       - run: echo '::notice::Private HTTPS worker check requires its own checkout. See L13.'

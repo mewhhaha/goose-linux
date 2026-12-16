@@ -8,6 +8,9 @@ const GL_WORKERS: i64 = 32;
 const GL_QUEUES: i64 = 32;
 const GL_DEPTH: i64 = 64;
 const GL_PACKET: i64 = 65536;
+// The spawn copy is consumed once from the fork snapshot. No space in
+// the per-queue ring or per-worker dequeue buffer is used for startup.
+const GL_STARTUP: i64 = 262144;
 const GL_RING: i64 = 64+GL_DEPTH*(GL_PACKET+8);
 const GL_BASE: i64 = 4096+(GL_WORKERS+1)*GL_PACKET;
 
@@ -57,7 +60,7 @@ fn gl_check_workers(base: i64) {
 
 export fn gl_spawn(worker: i64, ptr: i64, len: i64, contained: i64) -> i64 {
     let ctx = gl_runtime();
-    if contained != 0 || buffer_get(ctx+8) != 0 || len > GL_PACKET { host_fail(); }
+    if contained != 0 || buffer_get(ctx+8) != 0 || len > GL_STARTUP { host_fail(); }
     guest_check(ptr,len);
     let base = gl_state();
     for i in GL_WORKERS {

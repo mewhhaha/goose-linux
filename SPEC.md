@@ -280,7 +280,7 @@ or production power-loss claim follows from this gate.
 ### L13. Processor affinity and the typed queue boundary
 
 Run `python3 tests/test_threads.py` and, with a private clone containing
-[HTTPS 9170a84](https://github.com/mewhhaha/goose-https/tree/9170a8417d3c09fe2e5ea575591e332bc954f185),
+[HTTPS 2ff41ea](https://github.com/mewhhaha/goose-https/tree/2ff41ea73d826207d7927d67f47991ac834d5073),
 `python3 integration/test_https_threads.py /path/to/goose-https`. Set
 GOOSE_OPT=-O0 or -O2. The latter test stages the exact worker probe and
 uses the consumer's v2026.6-5 goosew, v0.15.0 wtime-aot and temporary Linux
@@ -581,3 +581,36 @@ reported the same resident size at both barriers, 4556 KiB in the fast
 run and 4560 KiB in the optimized run. This measures two snapshots of
 one queue workload. It excludes transient peaks and does not prove
 absence of leaks for all DD workloads or cancellation of executing guests.
+
+### L21. Bounded process startup and DD transfer pool
+
+No signature change to L13. Use `build.install_runner_bindings` with the
+complete support directory on a fresh copy of the pinned wtime source.
+The single spawn snapshot now accepts up to 262144 packed bytes, including
+compiler-added lengths and reachable globals. Validate the full guest
+source range before clone. Copy once into the new instance through
+goose.packet_alloc and validate the destination. This uses copy-on-write
+memory. Keep GL_PACKET at 65536 for qput and all dequeue buffers.
+Resizing every queue slot for startup would waste memory. A source length
+extending past memory fails. The host treats in-range bytes as opaque and
+relies on the trusted compiler for the object schema.
+
+Run tests/test_threads.py and tests/audit.py src/startup_probe.goose in
+both profiles. With the pinned compiler, require exact bytes after the
+parent overwrites its captured vector at packed lengths 65536, 65537,
+156171 and 262144. Require qput rejection above 65536. Verify join by
+wait4. A 262145-byte startup and an independently assembled memory64
+module with a two-byte capture at the last byte of memory must fail
+without clone. The application's entry remains static and L1 audited.
+
+The private L13 HTTPS command also runs the actual dd_pool and slots
+test at 2ff41ea on Debian 13. It requires the consumer's stock codec,
+certificate and libcurl oracle prerequisites. In a temporary archive
+remove its expected failure of the old runner, diagnostic relink and
+diagnostic length logging only. Bind this scheduler directly through
+the consumer's linker hook. Require stock-equivalent responses, four
+concurrent TLS peers, 16 slots, realm ownership, cancellation, oversized
+submission and result rejection, descriptor checks and four joined workers.
+Both profiles passed. The 156171-byte size comes from the consumer's
+pinned diagnostic. Its diagnostic linker is absent from the new gate.
+No DD server deployment or change to a consumer's vendored runner.

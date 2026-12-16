@@ -140,7 +140,7 @@ See [L13](SPEC.md#l13-processor-affinity-and-the-typed-queue-boundary)
 for the CPU affinity binding and bounded typed queues. For DD lane traffic, see [L19](SPEC.md#l19-dd-scriptw-typed-queues-and-cooperative-shutdown). Run
 `python3 tests/test_threads.py` and `python3 integration/test_scheduler.py`.
 The trusted x64 adapter starts process workers with separate Wasm memories.
-Join explicitly after a stop message. Serialized packets are capped at 64 KiB.
+Join explicitly after a stop message. Serialized queue packets are capped at 64 KiB. The separate one-time worker startup capture allows 256 KiB.
 Check descriptor inheritance and other L13 limits before adopting it.
 
 For the opt-in DD restart gate, see [L14](SPEC.md#l14-dd-restart-from-an-immutable-control-database).

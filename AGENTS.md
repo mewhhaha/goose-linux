@@ -9,6 +9,7 @@ long-term interface, together with the test that permits the next step.
   Verify shared-region growth, bounded copies, lifetime and barriers against a live stock WAL index.
   Restore both interpreted and native DD fetch workers from an offline SQLite backup.
   Run DD executor deadlines in the host and test owned Scriptw queue transfers, cooperative cancellation and joins.
+  Test bounded startup captures independently of steady-state queue limits in the real DD HTTPS transfer pool.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep
   wtime's private imports in one boundary per service. Port an additional ABI
