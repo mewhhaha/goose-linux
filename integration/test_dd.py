@@ -79,14 +79,16 @@ def invoke(port, body, chunked=False):
 
 
 @contextlib.contextmanager
-def controlled():
+def controlled(binary=HOST, directory=None):
     with contextlib.ExitStack() as stack:
         owner, child = socket.socketpair()
         stack.enter_context(owner)
         stack.enter_context(child)
         owner.settimeout(5)
         child.setblocking(False)
-        with subprocess.Popen([HOST, "--", "--control"], stdin=child, stdout=subprocess.PIPE) as p:
+        grant = ["--allow-files", "."] if directory else []
+        with subprocess.Popen([binary, *grant, "--", "--control"], cwd=directory,
+                              stdin=child, stdout=subprocess.PIPE) as p:
             child.close()
             try:
                 if not select.select([p.stdout], [], [], 5)[0]:
@@ -101,12 +103,12 @@ def controlled():
                     p.kill()
 
 
-def package(guest, name="Example"):
+def package(guest, name="Example", temporary=True):
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "worker.wasm").write_bytes(guest)
         return subprocess.check_output([OUT / "dd_package.elf", "--allow-files", ".", "--",
                                         "package-deploy", name, "worker.wasm", "--public",
-                                        "--temporary"], cwd=d, timeout=5)
+                                        *(["--temporary"] if temporary else [])], cwd=d, timeout=5)
 
 
 def request_for(body):

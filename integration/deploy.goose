@@ -21,12 +21,12 @@ root struct Deployment {
     sent: i64 = 0,
 }
 
-fn publish(req: const HttpRequest&, live: Deployment&, resp_body: u8[>..]&, err_out: u8[>..]&) -> bool {
+fn publish(req: const HttpRequest&, live: Deployment&, resp_body: u8[>..]&, err_out: u8[>..]&, restoring: bool = false) -> bool {
     if req.method[..] != "POST" || req.path[..] != "/v1/deploy" { return false; }
     // DD_PARSE
-    // This opt-in test host has neither a persistent store nor bindings.
-    // Accept only the public, temporary package-deploy profile.
-    if !temporary || !is_pub || has_ah || asset_count != 0 || !cfg_n { return false; }
+    // Control accepts temporary workers. Only offline restore may load
+    // a persistent worker. Neither mode grants bindings.
+    if temporary == restoring || !is_pub || has_ah || asset_count != 0 || !cfg_n { return false; }
     var field .= cfg_n.first;
     while field {
         if field.key == "bindings" {

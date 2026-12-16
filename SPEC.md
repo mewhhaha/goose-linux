@@ -317,3 +317,39 @@ copy or a consumer lock protocol. `tests/test_file.py::File.test_readonly`
 requires ENOENT on a missing file, EBADF on pwrite, EINVAL on ftruncate,
 successful shared locking, clean close and unchanged contents. L9 lock and
 build audits remain mandatory in each profile.
+
+### L14. DD restart from an immutable control database
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O0 python3 integration/test_restart.py /path/to/goose-sqlite`
+and repeat with -O2. Requires the private Git object
+`dbe93e56f897e47c2c8084ce982a833032fb070b`. Stage its image reader with
+L10's DD pin in a temporary directory. The independent fixture uses the
+SQLite project's verified 3.46.1 CLI and Python library packages. Keep
+those outside the consumer build. Audit the new entry through L1. Compare
+the following with DD's own SQL extracted from dd_storage.goose.
+
+* Run DD's staged package builder without --temporary. Use the two exact
+  CREATE statements, deployment insert and active upsert from DD. Take a
+  SQLite Online Backup and close stock connections before each startup.
+* `dd_restore.elf --allow-files . -- --control` reads an immutable DELETE
+  mode control.db up to 16 MiB via L9 and closes it before serving. The
+  typed scan implements the active lookup by both deployment ID and name.
+  Compare with the stock LEFT JOIN. Require exactly one active public,
+  persistent Wasm worker and the L10 capability and size limits. Revalidate
+  individual JSON columns and pass the result through DD's deploy parser,
+  worker validation, public routing and interpreter. No writes to the file.
+* Verify fetch, handle, then rollback to fetch across three separate process
+  starts. Require exact HTTP results, grant and descriptor cleanup, no
+  persistence through the temporary control channel and byte-identical DB.
+  Fail before listening on missing, mismatched, extra or unsupported rows,
+  broken modules, truncation, WAL and journal sidecars. Only supply trusted
+  offline backups. Sidecar checks cannot coordinate live concurrent writers.
+
+The test adapter supplies a single-worker lookup in place of DD's SQL
+transport and multi-worker restore loop. DD persistent POST remains blocked
+on a control-table write transaction with both primary indexes, history
+and active update. The pinned Goose SQLite KV/Memory writer targets shard
+tables. Keep control persistence in that project instead of introducing
+a parallel deployment log. This gate cannot establish scheduler, live WAL,
+Scriptw or arbitrary DD startup parity. CI reports L12 and L14 unavailable
+without a private checkout. A passing public-fixture job alone covers neither.

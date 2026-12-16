@@ -139,3 +139,8 @@ direct profiles of the SQLite consumer's own rollback and recovery suite.
 See [L13](SPEC.md#l13-processor-affinity-and-the-typed-queue-boundary)
 for the CPU affinity binding and the remaining DD thread queue blocker.
 `python3 tests/test_threads.py` currently exits 77 after verifying affinity.
+
+For the opt-in DD restart gate, see [L14](SPEC.md#l14-dd-restart-from-an-immutable-control-database).
+Run `python3 integration/test_restart.py /path/to/goose-sqlite` in each
+profile. It uses disposable SQLite backups and loopback requests. A persistent
+deployment can be read on restart. The adapter cannot persist a new one.
