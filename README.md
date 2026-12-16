@@ -8,7 +8,7 @@ libc, a dynamic loader, a separate Wasm runtime nor a host launcher.
 
 ## Run
 
-Use Linux x86-64, Python 3.12+, curl, a shell and coreutils. The prebuilt
+Use Linux x86-64, Python 3.12+, curl, a shell and coreutils. Tests also need strace. The prebuilt
 **build tools** need glibc (2.38 for goosew, 2.39 for the wtime bootstrap).
 Tested on Debian 13 with glibc 2.41. Allow executable temporary files and
 enough virtual address space for wtime's sparse memory reservations.

@@ -36,6 +36,15 @@ class LinuxHost(unittest.TestCase):
     def test_host_calls(self):
         subprocess.run([OUT / "check.elf"], check=True, timeout=10)
 
+    def test_kernel_contract(self):
+        result = subprocess.run(["strace", "-qq", "-e", "trace=network,poll,close",
+                                 OUT / "check.elf"], check=True, timeout=15,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertRegex(result.stderr, r"socket\(AF_INET, SOCK_STREAM.*SOCK_CLOEXEC.*SOCK_NONBLOCK")
+        self.assertRegex(result.stderr, r"accept4\(.*SOCK_CLOEXEC.*SOCK_NONBLOCK.*= [0-9]+")
+        self.assertRegex(result.stderr, r"sendto\(.*MSG_NOSIGNAL.*= -1 EAGAIN")
+        self.assertRegex(result.stderr, r"poll\(.*POLLOUT.*= 1")
+
     def exchange(self, chunks, reply, status):
         with subprocess.Popen([OUT / "loopback.elf"], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as server:

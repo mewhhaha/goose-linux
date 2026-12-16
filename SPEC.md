@@ -16,7 +16,7 @@ This contract can change internally as described in [AGENTS.md](AGENTS.md).
 | L1 | No generated C, native object input, external compiler or external linker in the consumer build. Produce direct Wasm then x64 ELF with LOAD and without INTERP/DYNAMIC. | `tests/audit.py` traces a fresh build, fails closed on unknown executables and native build files, then checks program headers. `test_artifacts` also checks the Wasm import names. |
 | L2 | IPv4 address octets, host-order port 0–65535, network byte order on wire. TCP descriptors nonblocking and close-on-exec. Negative Linux errno on failure. | `test_host_calls` checks invalid inputs, ephemeral port, EADDRINUSE, EAGAIN, connect + SO_ERROR, payload and EOF. `test_split_frame` uses a Python client independent of Goose. |
 | L3 | Poll record is little-endian i32 fd, i16 events, i16 revents. -1 waits indefinitely, 0 probes and positive i32 values are milliseconds. READ=1, WRITE=4, ERR=8, HUP=16, NVAL=32. A successful wait replaces all revents. | `test_host_calls` covers second-slot readiness, timeouts, overflow, reset, invalidated fd and eventfd coalescing. |
-| L4 | Slices are borrowed synchronously. An operation may transfer fewer bytes. Read zero on a nonempty buffer is EOF. Suppress SIGPIPE and close each owned fd once. | `test_split_frame`, `test_malformed`, `test_premature_eof` and syscall observation below. Partial sends under pressure remain a separate gate. |
+| L4 | Slices are borrowed synchronously. An operation may transfer fewer bytes. Read zero on a nonempty buffer is EOF. Suppress SIGPIPE and close each owned fd once. | `test_split_frame`, `test_malformed`, `test_premature_eof` and syscall observation below. See pressure coverage below. |
 
 These checks run as an unprivileged user on loopback. Python generates the
 split and truncated frames independently. The artifact and runtime checks
@@ -55,8 +55,8 @@ signals and completion pipes. No full replacement is claimed. Pen's headless
 renderer and desktop devices are outside this TCP contract. wtime's private
 runner is the implementation reference, with the OS peer as independent oracle.
 
-Pending release gates include full DD service parity, sustained load and
-backpressure. Unimplemented gates do not count as passing tests.
+Pending release gates include full DD service parity and sustained
+load. Unimplemented gates do not count as passing tests.
 
 Baseline on Debian 13, Linux 6.18 x64, AMD EPYC 9V74, glibc 2.41 with warm
 archives and cold compiler cache. Traced builds took 3.55 seconds at -O0
@@ -114,5 +114,15 @@ establish capacity. The .elf has no linked DD C host, libc or shared loader.
 Still open for full DD adoption are deployment/auth, persistent state,
 Scriptw and its native loader, queue/thread ownership, deferred requests,
 WebSockets, outbound HTTP, crypto, compression, DNS, IPv6, signal restoration,
-large-response backpressure and non-x64 runners. Treat the guest host as a
+large HTTP response scheduling and non-x64 runners. Treat the guest host as a
 local integration target with trusted input, never a public deployment.
+
+### L7. Real TCP backpressure
+
+The host check stops reading until a nonblocking send reports EAGAIN, then
+drains and compares every byte and requires POLLOUT recovery. It accepts short
+writes without assuming a specific kernel buffer size. A 64 MiB ceiling fails
+the fixture if backpressure cannot be demonstrated. `test_kernel_contract`
+uses strace to require nonblocking and close-on-exec flags on socket and accept4,
+MSG_NOSIGNAL on the failed send, and successful write readiness. This covers
+the transport independently of an HTTP application's buffering policy.

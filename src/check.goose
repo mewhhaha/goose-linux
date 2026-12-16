@@ -10,6 +10,33 @@ fn check(ok: bool, label: const u8[:]) {
     if !ok { write_stderr(label); write_stderr("\n"); exit(1); }
 }
 
+// Do not consume any input until the kernel's send buffer fills. Use
+// changing byte patterns to catch skipped or duplicated short-write tails.
+fn pressure(sender: i64, receiver: i64) {
+    var block_data: u8[65536] = [0; 65536];
+    for i in block_data.len { block_data[i] = i as! u8; }
+    var sent: i64 = 0;
+    loop {
+        let n = linux::write(sender, block_data[sent%block_data.len..]);
+        if n == linux::INTR { continue; }
+        if n == linux::AGAIN { break; }
+        check(n > 0 && sent < 64*1024*1024, "bounded send pressure");
+        sent += n;
+    }
+    check(sent > 0, "queued bytes");
+    var received: i64 = 0;
+    while received < sent {
+        check(linux::wait_one(receiver, linux::READ, 2000) > 0, "pressure data available");
+        let n = linux::read(receiver, block_data);
+        if n == linux::INTR || n == linux::AGAIN { continue; }
+        check(n > 0, "pressure read");
+        for i in n { check(block_data[i] == ((received+i) as! u8), "partial send offset"); }
+        received += n;
+    }
+    check(received == sent, "pressure byte count");
+    check(linux::wait_one(sender, linux::WRITE, 2000) == linux::WRITE, "pressure relieved");
+}
+
 fn main() {
     check(linux::listen(linux::LOOPBACK, 65536, 1) == linux::INVALID, "overflowing port");
     check(linux::start_connect("bad", 1) == linux::INVALID, "short address");
@@ -51,6 +78,7 @@ fn main() {
     check(linux::write(client, "x") == 1, "send");
     check(linux::wait_one(peer, linux::READ, 1000) == linux::READ, "read readiness");
     check(linux::read(peer, buf) == 1 && buf[0] == 'x', "payload");
+    pressure(client, peer);
     check(linux::close(client) == 0, "close client");
     check(linux::wait_one(peer, linux::READ, 1000) > 0 && linux::read(peer, buf) == 0, "EOF");
     check(linux::close(peer) == 0 && linux::close(listener) == 0, "close server");
