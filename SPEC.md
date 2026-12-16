@@ -280,12 +280,17 @@ or production power-loss claim follows from this gate.
 ### L13. Processor affinity and the typed queue boundary
 
 Run `python3 tests/test_threads.py` and, with a private clone containing
-[HTTPS a0aca4f](https://github.com/mewhhaha/goose-https/tree/a0aca4fe26524274a259fbf1b4eef3539caa39ef),
+[HTTPS 9170a84](https://github.com/mewhhaha/goose-https/tree/9170a8417d3c09fe2e5ea575591e332bc954f185),
 `python3 integration/test_https_threads.py /path/to/goose-https`. Set
 GOOSE_OPT=-O0 or -O2. The latter test stages the exact worker probe and
 uses the consumer's v2026.6-5 goosew, v0.15.0 wtime-aot and temporary Linux
 linker. Both tests require the same verified wtime 5349e35 sources. The
-private checkout gate runs separately from CI.
+private checkout gate runs separately from CI. Invoke the HTTPS linker's
+bindings hook and its own affinity check, control, marker and transfer
+probes, and inspect all three ELFs. Both profiles passed with this host.
+A blocked probe fails this gate. The stock linker and the consumer's
+older vendored runner are outside that result. No production HTTPS worker
+or trust store changes are implied.
 
 Only the disposable x64 linker admits `goose.hardware_threads () -> i64`.
 It resolves to wtime's existing wt_parallelism, backed by sched_getaffinity
