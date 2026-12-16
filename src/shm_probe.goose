@@ -10,6 +10,8 @@ fn main() {
     var dir = linux::Directory {};
     var file = linux::File {};
     var region = linux::Region {};
+    var next = linux::Region {};
+    var buf: u8[32768] = [0;32768];
     var stale = linux::Region {};
     fn report(rc: i64) {
         var out: u8[>..] = [];
@@ -41,12 +43,31 @@ fn main() {
         else if cmd == "publish" { report(linux::store_release(region,32764,0xfedcba98)); }
         else if cmd == "unaligned" { report(linux::load_acquire(region,2)); }
         else if cmd == "past" { report(linux::load_acquire(region,32768)); }
+        else if cmd == "header" {
+            let status = linux::read_region(region,0,buf[..96]);
+            report(status);
+            if status == 0 { write_stdout(buf[..96]); }
+        }
+        else if cmd == "grow" { report(linux::truncate(file,65536)); }
+        else if cmd == "second" { report(linux::map_shared(file,32768,32768,true,next)); }
+        else if cmd == "dropsecond" { report(linux::unmap(next)); }
+        else if cmd == "page" {
+            let status = linux::read_region(next,0,buf);
+            report(status);
+            if status == 0 { write_stdout(buf); }
+        }
+        else if cmd == "patch" { report(linux::write_region(next,32763,"delta")); }
+        else if cmd == "overflow" { report(linux::write_region(next,32764,"delta")); }
+        else if cmd == "empty" { report(linux::read_region(region,32768,buf[..0])); }
+        else if cmd == "badread" { report(linux::read_region(region,1,buf)); }
+        else if cmd == "badwrite" { report(linux::write_region(region,0,"x")); }
         else if cmd == "stale" { report(linux::load_acquire(stale,0)); }
         else if cmd == "detach" {
             stale.token = region.token;
             report(linux::unmap(region));
         } else { exit(2); }
     }
+    if next.token != 0 && linux::unmap(next) != 0 { exit(3); }
     if region.token != 0 && linux::unmap(region) != 0 { exit(3); }
     if file.handle != 0 && linux::close(file) != 0 { exit(4); }
     if linux::close(dir) != 0 { exit(5); }

@@ -77,6 +77,33 @@ class Shared(unittest.TestCase):
                 g.check("detach", -errno.EBADF)
                 self.assertNotIn(str(self.root / "old"), Path(f"/proc/{g.proc.pid}/maps").read_text())
 
+    def test_growth(self):
+        original = bytes(range(256))*128
+        self.path.write_bytes(original)
+        g = self.subject()
+        g.check("open")
+        g.check("attach")
+        g.check("empty")
+        g.check("badread", -errno.EINVAL)
+        g.check("badwrite", -errno.EACCES)
+        g.check("second", -errno.EINVAL)
+        g.check("grow")
+        g.check("second")
+        g.check("patch")
+        g.check("overflow", -errno.EINVAL)
+        g.check("page")
+        self.assertEqual(g.read(32768), bytes(32763)+b"delta")
+        g.check("header")
+        self.assertEqual(g.read(96), original[:96])
+        g.check("dropsecond")
+        g.check("page", -errno.EBADF)
+        g.check("header")
+        self.assertEqual(g.read(96), original[:96])
+        g.check("detach")
+        g.check("header", -errno.EBADF)
+        g.check("close")
+        self.assertEqual(self.path.read_bytes(), original+bytes(32763)+b"delta")
+
     def test_stock_wal(self):
         db = self.stack.enter_context(contextlib.closing(
             sqlite3.connect(self.root/"db", isolation_level=None, timeout=0)))
@@ -91,7 +118,11 @@ class Shared(unittest.TestCase):
         g.check("attach")
 
         def frames():
-            n = struct.unpack_from("=I", self.path.read_bytes(), 16)[0]
+            snapshot = self.path.read_bytes()[:96]
+            g.check("header")
+            self.assertEqual(g.read(96), snapshot)
+            self.assertEqual(snapshot[:48], snapshot[48:])
+            n = struct.unpack_from("=I", snapshot, 16)[0]
             g.check("mx", n)
             g.check("mirror", n)
             return n

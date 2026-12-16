@@ -486,3 +486,23 @@ native restart to refuse that deployment before announcing a port.
 The combined -O2 cold build measured 8.79 s, 4,662,979 Wasm bytes and
 13,074,432 ELF bytes locally. This covers restart from a preexisting
 offline backup. Live persistence and WAL recovery remain outside the gate.
+
+### L15 extension. Bounded byte access and growth
+
+The [SQLite consumer pin](https://github.com/mewhhaha/goose-sqlite/blob/038b5fe02a9bb38141bb56ed23f1ed304d8a36c7/PAGER.md)
+uses the first shared-region API. This extension adds
+`linux::read_region(r, offset, dst)` and `linux::write_region(r, offset, src)`
+for unaligned ranges up to 65,536 bytes. Zero succeeds. Negative errno
+indicates failure. Bounds, token and access checks precede the private
+wtime wt_store_sync_page copy. Empty reads at the end are valid. Reads
+include an acquire fence and writes a release fence. A copy spanning words
+is not atomic. Use the aligned word API for synchronization fields.
+
+`tests/test_shared.py::Shared.test_growth` maps 32 KiB, extends the
+underlying file, maps a second region, patches its last five bytes and
+compares both regions with an independent file read. Recheck region one
+after dropping region two. Refuse partial copies, invalid handles and writes
+to read-only maps. The live SQLite test now compares both complete 48-byte
+header copies at quiescent points. The private consumer must update its
+pin before using this extension. Do not use a bulk copy as an atomic
+snapshot while writers are active.
