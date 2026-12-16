@@ -5,7 +5,7 @@ long-term interface, together with the test that permits the next step.
 
 * **Near term** — maintain a reproducible Linux x64 build and syscall contract.
   Exercise temporary DD package replacement and isolated interpreter requests with poll, worker cancellation,
-  wakeups and bounded teardown. Test stable pager handles and byte-range locks against stock SQLite.
+  wakeups and bounded teardown. Test stable read-only and writable pager handles and byte-range locks against stock SQLite.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep
   wtime's private imports in one boundary per service. Port an additional ABI

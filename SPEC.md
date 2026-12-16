@@ -307,3 +307,13 @@ For another verified temporary build call
 extracting the pinned source and before loading its scripts/build.py.
 Use a fresh tree per linker. This helper also installs L9. Never apply
 it to an upstream checkout or to a general-purpose guest compiler.
+
+### L9 extension. Read-only handles
+
+`linux::open_readonly(dir, name, file)` opens an existing regular file with
+O_RDONLY, O_NOFOLLOW and O_NONBLOCK. It shares ownership and positional I/O
+rules with `open_file`. It grants no snapshot isolation. Use an immutable
+copy or a consumer lock protocol. `tests/test_file.py::File.test_readonly`
+requires ENOENT on a missing file, EBADF on pwrite, EINVAL on ftruncate,
+successful shared locking, clean close and unchanged contents. L9 lock and
+build audits remain mandatory in each profile.

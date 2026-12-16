@@ -28,6 +28,7 @@ fn main() {
         if !read_line(line) { break; }
         let cmd = line[..];
         if cmd == "open" { report(0, linux::open_file(dir, "db", file)); }
+        else if cmd == "readonly" { report(0, linux::open_readonly(dir, "db", file)); }
         else if cmd == "create" { report(0, linux::open_file(dir, "db", file, true)); }
         else if cmd == "close" { report(0, linux::close(file)); }
         else if cmd == "sync" { report(0, linux::sync(file)); }

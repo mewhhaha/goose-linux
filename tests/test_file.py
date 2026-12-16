@@ -70,6 +70,18 @@ class File(unittest.TestCase):
     def setUpClass(cls):
         build()
 
+    def test_readonly(self):
+        with tempfile.TemporaryDirectory() as d, probe(d) as p:
+            path = Path(d) / "db"
+            p.check("readonly", -errno.ENOENT)
+            path.write_bytes(b"snapshot")
+            p.check("readonly")
+            p.check("write", -errno.EBADF)
+            p.check("truncate", -errno.EINVAL)
+            p.check("shared")
+            p.check("close")
+            self.assertEqual(path.read_bytes(), b"snapshot")
+
     def test_grants(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(subprocess.check_output([PROBE], cwd=d, timeout=5), b"0 -13\n")
