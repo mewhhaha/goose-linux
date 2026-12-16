@@ -1,6 +1,9 @@
 """Require exact typed imports, packet ownership, wakeup and worker join."""
 import importlib.util
 import os
+import re
+import select
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -49,6 +52,70 @@ def check_linker(compiler, stage):
         print("hardware_threads", int(out))
 
 
+def footprint(pid):
+    root = Path(f"/proc/{pid}")
+    rss = next(int(line.split()[1]) for line in (root / "status").read_text().splitlines()
+               if line.startswith("VmRSS:"))
+    return rss, len(list((root / "fd").iterdir()))
+
+
+def check_pressure(elf, stage, lost):
+    # Trace only our process tree. Hold the guest at deterministic barriers
+    # so parent and worker measurements cover the same allocated slots.
+    log = stage / "processes"
+    command = ["strace", "-f", "-qq", "--kill-on-exit", "-e", "clone,wait4,exit_group",
+               "-o", log, elf, "pressure", "64", "2048"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as proc:
+        def barrier(line):
+            if not select.select([proc.stdout], [], [], 10)[0] or proc.stdout.readline() != line:
+                raise AssertionError(f"missed {line!r} barrier")
+
+        def release(data=b"go\n"):
+            proc.stdin.write(data)
+            proc.stdin.flush()
+
+        try:
+            barrier(b"parked\n")
+            pairs = re.findall(r"^(\d+) +clone\(.*\) += ([1-9]\d*)$", log.read_text(), re.M)
+            if len(pairs) != 1:
+                raise AssertionError(log.read_text())
+            parent, child = map(int, pairs[0])
+            if lost:
+                # Unexpected worker loss must break a parked owner's read.
+                fd = os.pidfd_open(child)
+                try:
+                    if not os.path.samefile(f"/proc/{child}/exe", elf):
+                        raise AssertionError("worker image mismatch")
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+                finally:
+                    os.close(fd)
+                release(b"lost\n")
+                if proc.wait(timeout=3) != 1 or b"Host: host failure" not in proc.stderr.read():
+                    raise AssertionError(log.read_text())
+                if "WTERMSIG(s) == SIGKILL" not in log.read_text():
+                    raise AssertionError("worker death not reaped")
+                return
+            before = [footprint(pid) for pid in (parent, child)]
+            release()
+            barrier(b"parked\n")
+            after = [footprint(pid) for pid in (parent, child)]
+            for (start, files), (end, now) in zip(before, after):
+                if files != now or end-start > 8192:
+                    raise AssertionError((before, after))
+            print("2048 transfers of 60000 bytes, (KiB RSS, fds)", before, after)
+            release()
+            barrier(b"joined\n")
+            if Path(f"/proc/{child}").exists() or footprint(parent)[1] != before[0][1]:
+                raise AssertionError("worker or descriptor retained after join")
+            release()
+            if proc.wait(timeout=3) or proc.stderr.read():
+                raise AssertionError(log.read_text())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def check_queue(compiler, stage, source, goosew):
     wasm = stage / "queue.wasm"
     elf = stage / "queue.elf"
@@ -64,6 +131,8 @@ def check_queue(compiler, stage, source, goosew):
     if subprocess.check_output([elf], timeout=5) != b"received\n":
         raise AssertionError("worker failed to receive message")
     if source.name == "queue_probe.goose":
+        for lost in (False, True):
+            check_pressure(elf, stage, lost)
         for args in [["join"], ["get", "blocked"]]:
             failed = subprocess.run([elf, *args], timeout=3, capture_output=True)
             if failed.returncode != 1 or b"Host: host failure" not in failed.stderr:

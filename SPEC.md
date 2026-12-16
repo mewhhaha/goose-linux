@@ -562,3 +562,22 @@ This covers queue-level cancellation at dispatch and orderly teardown.
 Live continuation suspension, native Scriptw interruption, large messages
 above L13 limits, shared descriptor ownership and long-run heap stability
 remain open. L16's native guest driver is independently tested.
+
+### L20. Sustained queue ownership and lost-worker cleanup
+
+`python3 tests/test_threads.py` also requires Linux pidfds, procfs and
+strace with --kill-on-exit. Run an owner and one persistent worker with
+a one-entry message queue. Change a byte per round and wait for each
+matching acknowledgement. Pause both after 64 warm-up cycles and again
+after another 2048 transfers of 60000 payload bytes. Require constant fd
+counts and at most 8 MiB additional resident memory per process. Require
+worker disappearance after join while the parent is still running.
+Independently use the traced child's pidfd and verify its executable before
+sending SIGKILL. Require a failed idle receive, a wait4 record of that
+signal and host failure within three seconds. No arbitrary PID input.
+
+Both local profiles held three descriptors per process. Each process
+reported the same resident size at both barriers, 4556 KiB in the fast
+run and 4560 KiB in the optimized run. This measures two snapshots of
+one queue workload. It excludes transient peaks and does not prove
+absence of leaks for all DD workloads or cancellation of executing guests.

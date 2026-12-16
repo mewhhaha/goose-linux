@@ -19,7 +19,42 @@ thread_fn receive(seq: i64) {
 thread_fn failed() { sleep_ms(15); assert(false); }
 thread_fn parked() { let _ = qget<Message>(); }
 
+thread_fn drain() {
+    loop {
+        let m = qget<Message>();
+        if m.id < 0 { return; }
+        assert(m.payload.len == 60000 && m.payload[30000] == (m.id as! u8));
+        assert(qput(Reply { m.id }));
+    }
+}
+
+fn pressure() {
+    qlimit<Message>(1);
+    let worker = thread_spawn(drain);
+    var msg = Message { id: 0, .. };
+    msg.payload.resize(60000,0);
+    for i in 2112 {
+        msg.id = i;
+        msg.payload[30000] = i as! u8;
+        assert(qput(msg));
+        let r = qget<Reply>();
+        assert(r.id == i);
+        if i == 63 || i == 2111 {
+            write_stdout("parked\n");
+            var line: u8[>..] = [];
+            assert(read_line(line));
+            if line[..] == "lost" { let _ = qget<Reply>(); exit(9); }
+        }
+    }
+    assert(qput(Message { id: -1, .. }));
+    thread_wait(worker);
+    write_stdout("joined\n");
+    var done: u8[>..] = [];
+    assert(read_line(done));
+}
+
 fn main() {
+    if arg_count() == 4 { pressure(); return; }
     if arg_count() > 1 {
         let id = thread_spawn(parked);
         let _broken = thread_spawn(failed);
