@@ -59,6 +59,11 @@ def install_runner_bindings(wtime_root):
         ('else if name == "sys_fstat" { process_syscall(a, 5, 2, 2); }',
          """
     else if name == "sys_gl_map" { process_syscall(a, 9, 6, 0); }
+    else if name == "gl_runtime" {
+        x64_mov_rm(a,true,RAX,R15,SAVED_CTX);
+        x64_add_ri(a,true,RAX,960);
+        host_return(a,0,true);
+    }
     else if name == "gl_slot" {
         x64_mov_rm(a,true,RAX,R15,SAVED_CTX);
         x64_add_ri(a,true,RAX,1016);
@@ -68,9 +73,23 @@ def install_runner_bindings(wtime_root):
         if text.count(marker) != 1:
             raise SystemExit("unexpected private x64 process ABI")
         text = text.replace(marker, marker + addition)
-    backend.write_text(text + (ROOT / "support/affinity.goose").read_text())
+    child = "    support_leave(a);"
+    if text.count(child) != 1:
+        raise SystemExit("unexpected private call frame")
+    text = text.replace(child, child + """
+    if name == "thread_spawn" && a.gl_restart >= 0 {
+        let parent = x64_new_label(a);
+        x64_test_rr(a,true,RAX,RAX);
+        x64_jcc(a,CC_NE,parent);
+        x64_mov_rr(a,true,RSP,R15);
+        x64_mov_mi32(a,true,R15,1016,0);
+        x64_jmp(a,a.gl_restart);
+        x64_bind(a,parent);
+    }""")
+    backend.write_text(text + (ROOT / "support/affinity.goose").read_text()
+                       + (ROOT / "support/scheduler_x64.goose").read_text())
     # The pinned x64 launcher's context is 1024 bytes. Reserve its last
-    # word for private mapping metadata. Assert the layout on each build.
+    # word for private mapping metadata and 960..999 for workers. Assert the layout on each build.
     host = (aot / "x64_host.goose").read_text()
     if "OWNER_CONTROL: i32 = 944;" not in host or "1016" in host:
         raise SystemExit("unexpected private context layout")
@@ -78,17 +97,36 @@ def install_runner_bindings(wtime_root):
     for file, edits in {
         "standalone_imports.goose": [
             ('if group == "env" && process_import(name) {',
-             'if (group == "env" && process_import(name)) || goose_cpu_count(m, imp) {'),
+             'if (group == "env" && process_import(name)) || gl_binding(m, imp).len != 0 {'),
+        ],
+        "x64_asm.goose": [
+            ('platform_call: i64 = -1,', 'platform_call: i64 = -1, gl_restart: i64 = -1,'),
         ],
         "x64_codegen.goose": [
+            ('let entry_lbl = x64_new_label(a);', """let entry_lbl = x64_new_label(a);
+    if !cdylib {
+        for imp in m.imports {
+            if gl_binding(m,imp) == "gl_spawn" { a.gl_restart = x64_new_label(a); break; }
+        }
+    }"""),
+            ('if process && (process_import(name) ||',
+             'if process && (name == "gl_spawn" || name == "gl_wait" || name == "gl_qput" || name == "gl_qget" || name == "gl_qpoll" || name == "gl_qlimit" || process_import(name) ||'),
+            ('process_primitive(a, wdec::mod_slice(lib, imp.name_span),',
+             'if wdec::mod_slice(lib, imp.name_span) == "gl_packet" { gl_packet_call(a,m,functions,code.failure); continue; }\n            process_primitive(a, wdec::mod_slice(lib, imp.name_span),'),
+            ('let command = if thread >= 0', """x64_mov_mi32(a,true,R15,960,0);
+    x64_mov_mi32(a,true,R15,968,0);
+    if a.gl_restart >= 0 { x64_bind(a,a.gl_restart); }
+    let command = if thread >= 0"""),
+            ('if command >= 0 { x64_ret(a); x64_bind(a,command); }',
+             'if command >= 0 { x64_ret(a); x64_bind(a,command); }\n    gl_dispatch(a,m,func_lbls,trap_lbl,exit_lbl);'),
             ('x64_add_ri(a, true, R14, 1024);      // globals at R14',
              'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,1016,0);'),
             ('&& mod_name == "env" && process_import(name) { return true; }',
-             '&& ((mod_name == "env" && process_import(name)) || goose_cpu_count(m, imp)) { return true; }'),
+             '&& ((mod_name == "env" && process_import(name)) || gl_binding(m, imp).len != 0) { return true; }'),
             ('if wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span)) {',
-             'if (wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span))) || goose_cpu_count(m, imp) {'),
+             'if (wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span))) || gl_binding(m, imp).len != 0 {'),
             ('if wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name { continue; }',
-             'if !(name == "wt_parallelism" && goose_cpu_count(m, imp)) && (wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
+             'if gl_binding(m, imp) != name && (wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
         ],
     }.items():
         path = aot / file
@@ -101,6 +139,7 @@ def install_runner_bindings(wtime_root):
     with (aot / "support/runner.goose").open("ab") as runner:
         runner.write((ROOT / "support/ofd.goose").read_bytes())
         runner.write((ROOT / "support/shared.goose").read_bytes())
+        runner.write((ROOT / "support/scheduler.goose").read_bytes())
 
 
 def build(stage, sources, native_runner=False):

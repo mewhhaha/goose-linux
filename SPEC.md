@@ -291,16 +291,41 @@ A tiny independently assembled import fixture avoids goosew folding the
 single-thread query to a constant. Both profiles returned 1, 2 and 5 with
 the corresponding affinity masks and refused a different result signature.
 
-**BLOCKED**. Both exact consumer builds and our queue probe now stop at
-`goose.thread_spawn (i32, i64, i32, i32) -> i64`. Exit 77 identifies only
-this known diagnostic. CI emits a warning. Other errors fail the run.
-Success requires real delivery of an owned byte builder and worker join.
-The module also imports thread_wait, qput, qget, qpoll and qlimit.
-A correct implementation needs a per-worker Wasm instance, its allocator,
-worker export dispatch, typed packet transfer, queue limits, wakeup, failure
-and join semantics. The existing request fork gives each child private
-memory and does not implement these primitives. Keep the current HTTP
-process adapter until actual queue and DD scheduler tests pass.
+The private runner also binds goose.thread_spawn, thread_wait, qput,
+qget, qpoll and qlimit for the compiler's ordinary packed memory64 ABI.
+Require exact signatures, including goose.packet_alloc and goose.worker
+for spawning. Every binding is restricted to trusted application builds.
+See [scheduler_x64.goose](support/scheduler_x64.goose) for the ABI.
+
+* Context words 960 through 992 hold the scheduler pointer, spawn source,
+  worker ID, length and staging index. A clone inherits the spawn source
+  by copy on write. The child resets its stack and mapping registry and
+  reruns Wasm initialization with fresh linear memory. Copy the packet into
+  its allocator and call the worker export. A parent-death signal plus a
+  parent PID check covers a lost owner. Inherited file descriptions and
+  the old private address space remain until child exit. Avoid spawning
+  with sensitive descriptors, outstanding pager locks or large live heaps.
+* Share one sparse anonymous mapping of 136402944 bytes. Each of 32 typed
+  FIFOs holds up to 64 packets of at most 65536 serialized bytes each.
+  Return false on a full queue, oversized put or invalid limit. A lower
+  limit does not evict queued data. Copy out under a queue lock, release
+  the lock before calling the guest allocator and bounds-check both packet
+  and 12-byte metadata. Compare a wake generation in FUTEX_WAIT to avoid
+  losing a put between empty inspection and parking. Timed reads recompute
+  remaining monotonic time. Lock contention beyond five seconds is fatal.
+* Only the owner spawns and joins, with up to 32 unjoined workers and
+  generation-checked IDs. Reap each ID once. During idle reads and joins,
+  check for a failed worker, terminate and reap remaining workers on such
+  failure and fail the application. A normal stop requires a consumer
+  message and join. No asynchronous thread cancellation or deadlock detection.
+  Unsupported nested or contained spawns, oversized spawn packets and
+  exhausted worker or type slots fail closed. No vector spawn, thread_array,
+  shared native handles, shared fd table or general Rust host parity.
+* Require FIFO, full and empty states, timeout, 40 spawn and join cycles,
+  a 60000-byte owned payload, copied reachable globals and worker failure
+  during both get and sibling join. The separate HTTPS probe requires one
+  real transfer and join. CI must fail for any missing scheduler binding.
+  Audit the probe's cold build with `python3 tests/audit.py src/queue_probe.goose`.
 
 For another verified temporary build call
 `build.install_runner_bindings(wtime_source_root)` immediately after
@@ -465,13 +490,10 @@ must leave each child's absolute deadline unchanged.
 Run `python3 integration/test_scheduler.py` in each profile. Require L1
 on a direct build of the same DD executor and verify disabled, clamped
 and expired waits. Independently build DD's actual one-permit init, acquire
-and release sequence. Inspect its generated Wasm even when linking fails.
-An exact unsupported goose.thread_spawn diagnostic gives **BLOCKED** exit
-77 and a CI warning. An unexpected diagnostic fails the gate. Require 16
-complete acquire/release cycles to clear this blocker. L13 separately
-requires owned cross-worker payload delivery and join. The parent process
-still bounds admission by child count. Real permit transfer, native lane
-suspension and asynchronous cancellation remain open.
+and release sequence. Require 16 complete acquire/release cycles.
+L13 separately requires owned cross-worker payload delivery and join.
+The existing HTTP host still bounds admission by child count.
+Native lane suspension and asynchronous cancellation remain open.
 
 ### L18. Native DD restart from SQLite
 

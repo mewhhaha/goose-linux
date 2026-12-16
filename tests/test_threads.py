@@ -1,4 +1,4 @@
-"""Affinity is a required ABI test. Return 77 for the known queue blocker."""
+"""Require exact typed imports, packet ownership, wakeup and worker join."""
 import importlib.util
 import os
 from pathlib import Path
@@ -58,15 +58,16 @@ def check_queue(compiler, stage, source, goosew):
     p = subprocess.run([compiler, wasm, "--backend", "x64", "--guard-pages", *opts,
                         "-o", elf], capture_output=True, text=True, timeout=30)
     if p.returncode:
-        if ('standalone executable import "goose"::"thread_spawn"' in p.stderr
-                and "is not supported" in p.stderr):
-            print("BLOCKED", p.stderr.strip())
-            return 77
         raise RuntimeError(p.stderr)
     elf.chmod(0o700)
     static_elf(elf)
     if subprocess.check_output([elf], timeout=5) != b"received\n":
         raise AssertionError("worker failed to receive message")
+    if source.name == "queue_probe.goose":
+        for args in [["join"], ["get", "blocked"]]:
+            failed = subprocess.run([elf, *args], timeout=3, capture_output=True)
+            if failed.returncode != 1 or b"Host: host failure" not in failed.stderr:
+                raise AssertionError((args, failed))
     return 0
 
 

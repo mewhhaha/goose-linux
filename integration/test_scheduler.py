@@ -4,9 +4,9 @@ import subprocess
 import sys
 import tempfile
 
-from dd import ROOT, OUT, prepare
+from dd import ROOT, prepare
 sys.path.insert(0, str(ROOT / "tests"))
-from audit import audit, static_elf
+from audit import audit
 
 
 DEADLINE = """
@@ -57,22 +57,11 @@ def test():
         audit(deadline, verify)
         permit = src / "permit.goose"
         permit.write_text(PERMIT)
-        proc = subprocess.run([ROOT / "build.py", permit], cwd=ROOT, timeout=240,
-                              capture_output=True, text=True)
-        wasm = (OUT / "permit.wasm").read_bytes()
-        if not wasm.startswith(b"\0asm\1\0\0\0") or any(name not in wasm for name in
-                (b"hardware_threads", b"thread_spawn", b"thread_wait", b"qput", b"qget", b"qlimit")):
-            raise AssertionError("unexpected executor Wasm")
-        if proc.returncode:
-            if ('standalone executable import "goose"::"thread_spawn"' in proc.stderr
-                    and "is not supported" in proc.stderr):
-                print("BLOCKED DD executor permits", proc.stderr.strip())
-                return 77
-            raise RuntimeError(proc.stderr)
-        elf = OUT / "permit.elf"
-        static_elf(elf)
-        if subprocess.check_output([elf], timeout=3) != b"permit ok\n":
-            raise AssertionError("permit cycle failed")
+        def cycles(elf):
+            if subprocess.check_output([elf], timeout=3) != b"permit ok\n":
+                raise AssertionError("permit cycle failed")
+
+        audit(permit, cycles)
         return 0
 
 

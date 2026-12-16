@@ -31,21 +31,7 @@ jobs:
       - run: python3 tests/test_native.py
       - name: Record private compatibility gate
         run: echo '::notice::L12, L14 and L18 NOT RUN here. Requires a separate private goose-sqlite checkout. See SPEC.md.'
-      - name: Check affinity and surface queue blocker
-        run: |
-          rc=0
-          python3 tests/test_threads.py || rc=$?
-          if [ "$rc" = 77 ]; then
-            echo '::warning::BLOCKED goose.thread_spawn. Affinity alone passed. Private HTTPS test requires separate checkout.'
-          else
-            exit "$rc"
-          fi
-      - name: Check DD deadlines and surface permit blocker
-        run: |
-          rc=0
-          python3 integration/test_scheduler.py || rc=$?
-          if [ "$rc" = 77 ]; then
-            echo '::warning::BLOCKED DD executor permits on goose.thread_spawn. Deadline tests passed.'
-          else
-            exit "$rc"
-          fi
+      - run: python3 tests/test_threads.py
+      - run: python3 tests/audit.py src/queue_probe.goose
+      - run: python3 integration/test_scheduler.py
+      - run: echo '::notice::Private HTTPS worker check requires its own checkout. See L13.'
