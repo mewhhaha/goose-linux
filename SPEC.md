@@ -126,3 +126,29 @@ the fixture if backpressure cannot be demonstrated. `test_kernel_contract`
 uses strace to require nonblocking and close-on-exec flags on socket and accept4,
 MSG_NOSIGNAL on the failed send, and successful write readiness. This covers
 the transport independently of an HTTP application's buffering policy.
+
+### L8. Stable pager I/O
+
+Run `python3 tests/test_file.py` and `python3 tests/audit.py src/file_probe.goose`
+in both profiles. This covers the file operations requested by
+[goose-sqlite 8e2a809](https://github.com/mewhhaha/goose-sqlite/blob/8e2a809/PAGER.md).
+Start the probe only in an empty disposable directory with `--allow-files . --`.
+It reads commands on stdin and may create, overwrite, truncate or unlink db.
+
+* `test_grants` requires explicit access, a single basename, openat2 confinement,
+  no symlink following and a regular inode. Use a trusted private local directory.
+  The kernel must support openat2 (Linux 5.6+). Creation is exclusive with
+  permissions 0666 subject to umask. Hard links are possible. A directory
+  grant cannot protect against other writers in the same directory.
+* `test_inode_and_eof` compares device, inode, length, preferred I/O size and
+  bytes with an independent process. Keep the open handle across rename,
+  replacement and unlink. Check sparse offsets above 4 GiB, EOF, truncate,
+  file and directory fsync. st_blksize is not a sector size or atomicity claim.
+* `test_partial_io` injects ENOSPC and EINTR after a successful 4096-byte
+  write, EINTR on the second read and EIO on each sync. Return the transferred
+  count and the original negative error. Never acknowledge failed sync or
+  silently retry. Close consumes ownership even if the kernel reports failure.
+
+The API uses wtime's existing preopen, open, read, write, mutate and control
+support. Blocking filesystem calls belong outside the network reactor.
+It does not implement transaction ordering, recovery, locks or WAL.

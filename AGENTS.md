@@ -5,11 +5,12 @@ long-term interface, together with the test that permits the next step.
 
 * **Near term** — maintain a reproducible Linux x64 build and syscall contract.
   Exercise a real isolated DD interpreter request with poll, worker cancellation,
-  wakeups and bounded teardown. Preserve the baseline DD checkout.
+  wakeups and bounded teardown. Test stable pager handles and byte-range locks against stock SQLite.
+  Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep
   wtime's private imports in one boundary per service. Port an additional ABI
   only with an independent runner and consumer parity tests. Leave HTTP policy,
-  queue ownership, generations and guest authorization to consumers.
+  queue ownership, journal ordering, generations and guest authorization to consumers.
 
 Choose small tested parts of that design. If a shortcut duplicates work, delays
 the durable path or needs replacement, implement the durable part directly and

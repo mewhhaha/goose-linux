@@ -19,6 +19,8 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y strace
       - run: python3 tests/test_linux.py
+      - run: python3 tests/test_file.py
+      - run: python3 tests/audit.py src/file_probe.goose
       - run: python3 tests/audit.py
       - run: python3 tests/bench.py
       - run: python3 integration/test_dd.py

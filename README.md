@@ -100,3 +100,18 @@ Use the printed port with `curl --data-binary hello http://127.0.0.1:PORT/invoke
 The body is the DD invocation envelope. Stop the host with Ctrl-C.
 This local harness uses DD's direct worker interpreter without its full
 deployment or storage services.
+
+## Stable local files
+
+Import `linux.file` and `linux.fd`. Use a private directory and pass
+`--allow-files . --` when starting the executable there. See
+[the test client](src/file_probe.goose) and [L8](SPEC.md#l8-stable-pager-io).
+Use one `Directory {}` with `directory(".", dir)` and one `File {}` per
+`open_file(dir, name, file, create)`. The last argument selects exclusive
+creation. By default open an existing regular file for read/write. Never
+copy owners. Pass by reference and close each once.
+
+`read_at(file, offset, dst)` and `write_at(file, offset, src)` return
+`(count, rc)`. Handle partial progress even on failure. A short successful
+read means EOF. Use `stat(file, info)`, `truncate(file, size)`, `sync(file)`,
+`unlink(dir, name)` and `sync(dir)`. Status is zero or negative Linux errno.
