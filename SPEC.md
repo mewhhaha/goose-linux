@@ -353,3 +353,53 @@ tables. Keep control persistence in that project instead of introducing
 a parallel deployment log. This gate cannot establish scheduler, live WAL,
 Scriptw or arbitrary DD startup parity. CI reports L12 and L14 unavailable
 without a private checkout. A passing public-fixture job alone covers neither.
+
+### L15. Shared WAL-index host primitives
+
+The [SQLite pager boundary](https://github.com/mewhhaha/goose-sqlite/blob/3e8a44cd270a94c7a67533e56b32d09549adf432/PAGER.md)
+requires stable file-backed shared regions, byte locks and ordered native
+access. Run `python3 tests/test_shared.py` and
+`python3 tests/audit.py src/shm_probe.goose` alongside L9 in each profile.
+The runtime needs no SQLite library. Only the separate stock test process
+loads the same pinned SQLite 3.46.1 oracle as L9.
+
+Import `linux.file`, `linux.shared` and `linux.lock`. All offsets are bytes.
+
+| Interface | Required behavior |
+| --- | --- |
+| `var r = linux::Region {};` and `linux::map_shared(file, offset, length, writable, r)` | Map an existing regular-file extent with MAP_SHARED. Offset and positive length must be 4 KiB multiples. At most 1 GiB per region. No automatic extension. Zero on success, negative errno on failure. |
+| `linux::load_acquire(r, offset)` | Return a native-endian uint32 widened to i64, or negative errno. Require four-byte alignment and complete containment. |
+| `linux::store_release(r, offset, value)` | Store a u32 only on a writable map. Preserve neighboring words. Return zero or negative errno. |
+| `linux::shared_barrier()` | Full CPU memory fence (x64 mfence). No disk durability guarantee. |
+| `linux::unmap(r)` | Release the entire region. Zero consumes the token. Keep ownership on failure. Do not copy Region or unmap while in use. |
+
+The verified runner owns a 4 KiB private registry for up to 127 mappings
+per process context. Slot 1016 in the pinned 1024-byte x64 launcher context
+holds its pointer. Only a generation token reaches the application. Reuse
+wtime's aligned view atomic and fence operations. Stale tokens return EBADF.
+Simultaneous registry access can return EBUSY. Scope is serialized trusted
+host calls, with a single owning process and no inheritance across workers.
+A mapping remains bound to its original inode through rename and descriptor
+close. **Keep the File open while relying on its locks.** Never rely on a
+mapping alone to hold them. In the pager retain readers, unmap after the
+last user, unlock explicitly, then close. Never truncate a mapped extent.
+A concurrent shrink can cause SIGBUS. No live network filesystem support.
+
+* `test_mapping` uses a scratch file and independent Python mmap at a
+  nonzero offset. Require bidirectional visibility, read-only refusal,
+  rejected misalignment, past-end and stale access, explicit pin conflict,
+  unchanged adjacent word, mapping stability under replacement and removal
+  from /proc maps on detach.
+* `test_stock_wal` keeps stock SQLite open throughout. Take a shared
+  dead-man-switch byte lock on an existing -shm, map region zero read-only,
+  compare both header mxFrame words against the stock file before and
+  after commit, and require writer conflicts in both directions. Hold the
+  checkpoint byte against a stock TRUNCATE checkpoint, release, observe
+  zero frames and a new commit through the same mapping. Check integrity
+  and all rows. All comparisons run at explicit quiescent points.
+* This does not select a live WAL snapshot or modify live reader marks.
+  Goose SQLite still owns index initialization, barriers between header
+  copies, read-mark validation, locking order, growth, crash recovery and
+  checkpoint/reset rules. Consumer acceptance requires a Goose reader
+  surviving concurrent commits and checkpoints, followed by two-way
+  restart and crash tests. A frozen WAL fixture alone cannot prove this.

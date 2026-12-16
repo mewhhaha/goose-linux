@@ -16,8 +16,8 @@ SHA = "0a459adaffd901109f7811ab65f58e7a957b4907d05539cf3d1184efdcde0468"
 SOURCE = "2024-08-13 09:16:08 c9c2ab54ba1f5f46360f1b4f35d849cd3f080e6fc2b6c60e91b16c63f69aalt1"
 
 
-def run():
-    build()
+def run(script=__file__, compile_probe=build):
+    compile_probe()
     archive = ROOT / "build" / SHA
     with tempfile.TemporaryDirectory() as stage:
         if not archive.exists():
@@ -31,7 +31,7 @@ def run():
         subprocess.run(["dpkg-deb", "-x", archive, stage], check=True)
         lib = str(Path(stage) / "usr/lib/x86_64-linux-gnu")
         env = dict(os.environ, LD_LIBRARY_PATH=lib, PYTHONNOUSERSITE="1")
-        subprocess.run(["/usr/bin/python3", __file__, "--oracle"], env=env, check=True, timeout=60)
+        subprocess.run(["/usr/bin/python3", script, "--oracle"], env=env, check=True, timeout=60)
 
 
 class Locks(unittest.TestCase):

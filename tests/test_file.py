@@ -52,8 +52,8 @@ class Probe:
 
 
 @contextlib.contextmanager
-def probe(directory, *prefix):
-    with subprocess.Popen([*prefix, PROBE, "--allow-files", ".", "--"], cwd=directory,
+def probe(directory, *prefix, binary=PROBE):
+    with subprocess.Popen([*prefix, binary, "--allow-files", ".", "--"], cwd=directory,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             subject = Probe(proc)

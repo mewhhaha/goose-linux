@@ -144,3 +144,8 @@ For the opt-in DD restart gate, see [L14](SPEC.md#l14-dd-restart-from-an-immutab
 Run `python3 integration/test_restart.py /path/to/goose-sqlite` in each
 profile. It uses disposable SQLite backups and loopback requests. A persistent
 deployment can be read on restart. The adapter cannot persist a new one.
+
+For the [shared file mapping and barrier API](SPEC.md#l15-shared-wal-index-host-primitives)
+run `python3 tests/test_shared.py`. The probe reads a live stock SQLite
+WAL index and checks writer and checkpoint exclusion. The SQLite pager
+owns the transaction and recovery protocols.
