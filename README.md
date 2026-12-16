@@ -134,7 +134,7 @@ It generates its own images. Do not run untrusted precompiled input.
 
 With a [pinned private SQLite checkout](SPEC.md#l12-private-sqlite-consumer-gate)
 run `python3 integration/test_sqlite.py /path/to/goose-sqlite` for both
-direct profiles of the SQLite consumer's own rollback and recovery suite.
+direct profiles of the SQLite consumer's own rollback, recovery and live WAL reader suites.
 
 See [L13](SPEC.md#l13-processor-affinity-and-the-typed-queue-boundary)
 for the CPU affinity binding and bounded typed queues. For DD lane traffic, see [L19](SPEC.md#l19-dd-scriptw-typed-queues-and-cooperative-shutdown). Run

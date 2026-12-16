@@ -257,21 +257,25 @@ was 8,949 bytes. Traced interruption took 86 and 88 ms including startup.
 ### L12. Private SQLite consumer gate
 
 Run `python3 integration/test_sqlite.py /path/to/goose-sqlite` with
-[db99a57](https://github.com/mewhhaha/goose-sqlite/tree/db99a57f6a85a4c09ee28b3a8d74b2ee736f8bce)
-available in the local clone. The harness archives the pinned tree, builds
-its offline shard generator and explicitly compiles the consumer's own
-shard_io driver against **this checkout's** src/linux and build.py. The L1
-audit runs on that entry. The consumer's reference script verifies its
-Debian SQLite shell and library. Only disposable databases are used.
+[a8ec259](https://github.com/mewhhaha/goose-sqlite/tree/a8ec259f4a8a2764ffc8a13e592d54fc0f3c56be)
+available in the local clone. Archive the pin and build the consumer's
+shard_io and wal_read entries against **this checkout's** src/linux and
+build.py. Require L1 on each. The SQLite repository's scripts/dd.sh
+builds its pinned DD SQL reference transport, using a separate vendored
+host for that script's state-candidate control. Only the linux and
+wal-reader gates below exercise the replacement host. The consumer's
+reference script verifies the Debian SQLite 3.46.1 shell and library.
+All files are disposable. Ordinary single-repository CI records this
+private consumer gate as unrun.
 
-Both direct profiles passed the ten required TestLinuxIO cases, including
-batched version reservation and rollback, competing connections, interrupted
-recovery, failed kernel operations, killed writers and stock reopen. Audited
-builds took 3.78 s and 4.25 s with 387,191- and 527,047-byte driver ELFs.
-This establishes candidate behavior for the consumer's bounded rollback
-fixtures. It leaves the full DD WAL and production power-loss gates open.
-The private consumer checkout is a separate required integration gate.
-Ordinary single-repository CI records it as unrun.
+Both direct profiles passed all 14 TestLinuxIO and 8 TestLiveReader
+cases. These include rollback, interrupted file extension and recovery,
+competing owners, a killed live WAL reader, stock checkpoints and reader
+mark assignment races and failures. The WAL reader audit took 3.63 s
+and 4.14 s with 298009 and 322729 byte ELFs. The Linux host supplies
+mapping, file, ordering and lock primitives. The consumer owns the
+WAL protocol. No live Goose WAL writer, full DD storage replacement
+or production power-loss claim follows from this gate.
 
 ### L13. Processor affinity and the typed queue boundary
 
