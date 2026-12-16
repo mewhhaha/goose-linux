@@ -131,3 +131,7 @@ No service or credentials are required.
 
 Run `python3 tests/test_native.py` for the [trusted native Store check](SPEC.md#l11-native-guest-images-and-interruption).
 It generates its own images. Do not run untrusted precompiled input.
+
+With a [pinned private SQLite checkout](SPEC.md#l12-private-sqlite-consumer-gate)
+run `python3 integration/test_sqlite.py /path/to/goose-sqlite` for both
+direct profiles of the SQLite consumer's own rollback and recovery suite.

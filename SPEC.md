@@ -253,3 +253,22 @@ host import can delay cooperative interruption.
 The traced -O0 and -O2 builds on the baseline machine took 32.6 and 36.3
 seconds respectively. The optimized runner was 27,057,931 bytes. Each image
 was 8,949 bytes. Traced interruption took 86 and 88 ms including startup.
+
+### L12. Private SQLite consumer gate
+
+Run `python3 integration/test_sqlite.py /path/to/goose-sqlite` with
+[db99a57](https://github.com/mewhhaha/goose-sqlite/tree/db99a57f6a85a4c09ee28b3a8d74b2ee736f8bce)
+available in the local clone. The harness archives the pinned tree, builds
+its offline shard generator and explicitly compiles the consumer's own
+shard_io driver against **this checkout's** src/linux and build.py. The L1
+audit runs on that entry. The consumer's reference script verifies its
+Debian SQLite shell and library. Only disposable databases are used.
+
+Both direct profiles passed the ten required TestLinuxIO cases, including
+batched version reservation and rollback, competing connections, interrupted
+recovery, failed kernel operations, killed writers and stock reopen. Audited
+builds took 3.78 s and 4.25 s with 387,191- and 527,047-byte driver ELFs.
+This establishes candidate behavior for the consumer's bounded rollback
+fixtures. It leaves the full DD WAL and production power-loss gates open.
+The private consumer checkout is a separate required integration gate.
+Ordinary single-repository CI records it as unrun.
