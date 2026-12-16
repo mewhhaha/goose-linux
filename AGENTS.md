@@ -1,0 +1,31 @@
+# Contributing to goose-linux
+
+Plan each change at two horizons. Record the immediate deliverable and the
+long-term interface, together with the test that permits the next step.
+
+* **Near term** — maintain a reproducible Linux x64 build and syscall contract.
+  Exercise a real isolated DD interpreter request with poll, worker cancellation,
+  wakeups and bounded teardown. Preserve the baseline DD checkout.
+* **Long term** — own the shared typed descriptor and lifecycle layer. Keep
+  wtime's private imports in one boundary per service. Port an additional ABI
+  only with an independent runner and consumer parity tests. Leave HTTP policy,
+  queue ownership, generations and guest authorization to consumers.
+
+Choose small tested parts of that design. If a shortcut duplicates work, delays
+the durable path or needs replacement, implement the durable part directly and
+explain why in the change. Never fake an import or silently select C. Follow
+[SPEC.md](SPEC.md), update the evidence matrix, and run both direct-Wasm profiles
+through wtime-aot. Keep deployment and upstream changes outside this repo.
+
+This is a greenfield project. Re-architect freely, break internal APIs and
+delete superseded code whenever that reduces long-term effort or maintenance.
+Discard provisional scaffolding and compatibility shims when they no longer
+serve an external contract. Preserve the relevant protocol and codec standards,
+consumer behavior and mandatory direct Goose AOT path. Update the specification,
+tests and consumer fixtures alongside internal changes.
+
+Checkpoint continuously. After each coherent tested increment, commit and
+push directly to main of private mewhhaha/goose-linux, then compare the remote
+SHA with local HEAD. Preserve the local commit and promptly report a blocked
+push. Never force-push, overwrite others' work, publish private data or
+secrets, or push to DD, Pen or wtime.

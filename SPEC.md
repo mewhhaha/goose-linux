@@ -1,0 +1,66 @@
+# Linux host contract and release gates
+
+The target is a **trusted single-threaded Linux x86-64 process** built by
+goosew v2026.6-2 direct memory64 Wasm, then wtime-aot v0.14.0 bootstrapping
+the private linker from [wtime 5349e35](https://github.com/mewhhaha/wtime/tree/5349e35a9270489c0b3c622598d2223ea6611d55).
+[build.py](build.py) pins SHA-256 for all three artifacts. Build tools need
+glibc 2.39+, curl and Python 3.12+. The final process must start directly
+with no dynamic loader or external runtime. Only the x64 backend is supported.
+ARM64, macOS, Windows, other Wasm hosts and sandboxed use are unsupported.
+This contract can change internally as described in [AGENTS.md](AGENTS.md).
+
+## Required evidence
+
+| ID | Contract | Reproducible check |
+| --- | --- | --- |
+| L1 | No generated C, native object input, external compiler or external linker in the consumer build. Produce direct Wasm then x64 ELF with LOAD and without INTERP/DYNAMIC. | `tests/audit.py` traces a fresh build, fails closed on unknown executables and native build files, then checks program headers. `test_artifacts` also checks the Wasm import names. |
+| L2 | IPv4 address octets, host-order port 0–65535, network byte order on wire. TCP descriptors nonblocking and close-on-exec. Negative Linux errno on failure. | `test_host_calls` checks invalid inputs, ephemeral port, EADDRINUSE, EAGAIN, connect + SO_ERROR, payload and EOF. `test_split_frame` uses a Python client independent of Goose. |
+| L3 | Poll record is little-endian i32 fd, i16 events, i16 revents. -1 waits indefinitely, 0 probes and positive i32 values are milliseconds. READ=1, WRITE=4, ERR=8, HUP=16, NVAL=32. A successful wait replaces all revents. | `test_host_calls` covers second-slot readiness, timeouts, overflow, reset, invalidated fd and eventfd coalescing. |
+| L4 | Slices are borrowed synchronously. An operation may transfer fewer bytes. Read zero on a nonempty buffer is EOF. Suppress SIGPIPE and close each owned fd once. | `test_split_frame`, `test_malformed`, `test_premature_eof` and syscall observation below. Partial sends under pressure remain a separate gate. |
+
+These checks run as an unprivileged user on loopback. Python generates the
+split and truncated frames independently. The artifact and runtime checks
+complement each other. Static ELF headers alone cannot rule out statically
+linked C. The build audit covers observed file opens and process creation,
+not the provenance of the released compiler executables. Build tools,
+strace and the Python oracle may themselves use libc.
+
+## Reproduce
+
+From a clean checkout on Ubuntu 24.04 or Debian 13 with strace and permission
+to trace child processes, run the following. Missing tools must fail the run.
+
+```sh
+GOOSE_OPT=-O0 python3 tests/test_linux.py
+GOOSE_OPT=-O2 python3 tests/test_linux.py
+python3 tests/audit.py
+python3 tests/bench.py
+```
+
+The audit uses a new directory and compiler cache, reusing verified download
+archives. Timing includes unpacking and tracing overhead. The benchmark checks
+each reply and reports process startup plus TCP round trip. Timing is evidence,
+never a correctness threshold. For syscall inspection use the README command.
+On the verified x64 run the kernel observed socket with NONBLOCK and CLOEXEC,
+bind, listen, getsockname, poll, accept4 with both flags, poll and recvfrom for
+each fragment, poll and sendto with MSG_NOSIGNAL, then two successful closes.
+
+## Consumer boundaries and open gates
+
+[DD ca6dff2](https://github.com/mewhhaha/dd/tree/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae)
+uses generation-tagged handles and maps retry to -2 on accept, -1 on read and
+0 on write. Preserve those values at the consumer adapter. Keep raw negative
+errno in this library. DD's C host also configures TCP_NODELAY, reuse, process
+signals and completion pipes. No full replacement is claimed. Pen's headless
+renderer and desktop devices are outside this TCP contract. wtime's private
+runner is the implementation reference, with the OS peer as independent oracle.
+
+Pending release gates include DD interpreter parity, worker cancellation,
+monotonic deadlines, guest cleanup, sustained load, signal delivery and
+backpressure. Unimplemented gates do not count as passing tests.
+
+Baseline on Debian 13, Linux 6.18 x64, AMD EPYC 9V74, glibc 2.41 with warm
+archives and cold compiler cache. Traced builds took 3.55 seconds at -O0
+(205,674-byte ELF) and 4.48 seconds at -O2 (234,410-byte ELF). The optimized
+50-process check measured 1.78 ms median and 2.34 ms p95 including client
+and subprocess overhead. Re-run on the target machine before comparing.

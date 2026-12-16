@@ -1,0 +1,23 @@
+name: Linux host
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  direct:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: ['-O0', '-O2']
+    env:
+      GOOSE_OPT: ${{ matrix.opt }}
+      GOOSEW_DAEMON: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y strace
+      - run: python3 tests/test_linux.py
+      - run: python3 tests/audit.py
+      - run: python3 tests/bench.py

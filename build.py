@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import importlib.util
+import os
 import platform
 import subprocess
 import tarfile
@@ -11,7 +12,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / "build"
+OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
+OPT = os.getenv("GOOSE_OPT", "-O2")
 GOOSE = "goose-to-wasm-v2026.6-2-linux-x64"
 REV = "5349e35a9270489c0b3c622598d2223ea6611d55"
 ARCHIVES = [
@@ -38,7 +40,11 @@ def unpack(stage):
         if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
             raise SystemExit(f"Corrupt archive. Remove {path} and retry.")
         with tarfile.open(path) as archive:
-            archive.extractall(stage, filter="data")
+            members = archive.getmembers()
+            if REV in url:
+                members = [m for m in members if m.name.startswith(
+                    (f"wtime-{REV}/src/", f"wtime-{REV}/scripts/"))]
+            archive.extractall(stage, members=members, filter="data")
 
 
 def build(stage, sources):
@@ -56,11 +62,11 @@ def build(stage, sources):
         elf = OUT / (source.stem + ".elf")
         subprocess.run([goosew, source.resolve(), "--target", "wasm-direct",
                         "--wasm-memory64", "--wasm-max-pages", "65536",
-                        "--cache-dir", cache, "-O2", "-o", wasm], check=True)
+                        "--cache-dir", cache, OPT, "-o", wasm], check=True)
         # This upstream helper creates a temporary linker with runner.goose
         # embedded. The release compiler alone cannot resolve wt_socket etc.
         wtime.link_linux_host(goosew, bootstrap, wtime.tool_digest(bootstrap),
-                              cache, "-O2", wasm, elf, "x64")
+                              cache, OPT, wasm, elf, "x64")
         print(elf)
 
 
@@ -68,6 +74,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="*", type=Path, default=[ROOT / "src/loopback.goose"])
     args = parser.parse_args()
+    if OPT not in ("-O0", "-O2"):
+        parser.error("GOOSE_OPT must be -O0 or -O2")
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         parser.error("this build requires Linux x86-64")
     if len({s.stem for s in args.sources}) != len(args.sources):

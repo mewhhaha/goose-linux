@@ -1,5 +1,6 @@
 # goose-linux
 
+See [the contract, unsupported targets and CI gates](SPEC.md).
 A small Linux host layer for trusted Goose applications. The example compiles
 to direct memory64 Wasm and then to a standalone x86-64 ELF. The application
 and wtime's syscall support are Goose. The emitted program needs neither
