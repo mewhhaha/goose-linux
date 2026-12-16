@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Build a trusted Goose entry point as direct Wasm, then a static Linux ELF."""
+
+import argparse
+import hashlib
+import importlib.util
+import platform
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "build"
+GOOSE = "goose-to-wasm-v2026.6-2-linux-x64"
+REV = "5349e35a9270489c0b3c622598d2223ea6611d55"
+ARCHIVES = [
+    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-2/{GOOSE}.tar.gz",
+     "657e8b1a0c5cda9d3ee6511df7162bd46efd991dbfda9a17d563f0ebea4c1228"),
+    ("https://github.com/mewhhaha/wtime/releases/download/v0.14.0/"
+     "wtime-aot-v0.14.0-x86_64-unknown-linux-gnu.tar.gz",
+     "a644f9a08e5052436e789c1bdd5c9bfed0be24699f2f9012e5482bda67516e44"),
+    (f"https://codeload.github.com/mewhhaha/wtime/tar.gz/{REV}",
+     "dd5d4e6ed1918a6ac9756e7cc4f4fdc09e69db8e9ce9284234b0aae1efe2cb94"),
+]
+
+
+def unpack(stage):
+    # Cache only the archives. Check each one again before running any code.
+    for url, sha in ARCHIVES:
+        path = OUT / (sha + ".tar.gz")
+        if not path.exists():
+            temp = stage / "download"
+            subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", temp, url], check=True)
+            if hashlib.sha256(temp.read_bytes()).hexdigest() != sha:
+                raise SystemExit(f"SHA256 mismatch for {url}")
+            temp.replace(path)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+            raise SystemExit(f"Corrupt archive. Remove {path} and retry.")
+        with tarfile.open(path) as archive:
+            archive.extractall(stage, filter="data")
+
+
+def build(stage, sources):
+    goosew = str(stage / GOOSE / "bin/goosew")
+    bootstrap = str(stage / "wtime-aot")
+    script = stage / f"wtime-{REV}/scripts/build.py"
+    spec = importlib.util.spec_from_file_location("wtime_build", script)
+    wtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wtime)
+
+    cache = OUT / "cache"
+    cache.mkdir(exist_ok=True)
+    for source in sources:
+        wasm = OUT / (source.stem + ".wasm")
+        elf = OUT / (source.stem + ".elf")
+        subprocess.run([goosew, source.resolve(), "--target", "wasm-direct",
+                        "--wasm-memory64", "--wasm-max-pages", "65536",
+                        "--cache-dir", cache, "-O2", "-o", wasm], check=True)
+        # This upstream helper creates a temporary linker with runner.goose
+        # embedded. The release compiler alone cannot resolve wt_socket etc.
+        wtime.link_linux_host(goosew, bootstrap, wtime.tool_digest(bootstrap),
+                              cache, "-O2", wasm, elf, "x64")
+        print(elf)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sources", nargs="*", type=Path, default=[ROOT / "src/loopback.goose"])
+    args = parser.parse_args()
+    if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
+        parser.error("this build requires Linux x86-64")
+    if len({s.stem for s in args.sources}) != len(args.sources):
+        parser.error("source basenames must be unique")
+    OUT.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        stage = Path(directory)
+        unpack(stage)
+        build(stage, args.sources)
+
+
+if __name__ == "__main__":
+    main()

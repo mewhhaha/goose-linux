@@ -1,0 +1,92 @@
+# goose-linux
+
+A small Linux host layer for trusted Goose applications. The example compiles
+to direct memory64 Wasm and then to a standalone x86-64 ELF. The application
+and wtime's syscall support are Goose. The emitted program needs neither
+libc, a dynamic loader, a separate Wasm runtime nor a host launcher.
+
+## Run
+
+Use Linux x86-64, Python 3.12+, curl, a shell and coreutils. The prebuilt
+**build tools** need glibc (2.38 for goosew, 2.39 for the wtime bootstrap).
+Tested on Debian 13 with glibc 2.41. Allow executable temporary files and
+enough virtual address space for wtime's sparse memory reservations.
+
+```sh
+./build.py
+./build/loopback.elf
+```
+
+The example prints its actual address, such as `127.0.0.1:39147`. In another
+terminal, substitute that port within 30 seconds.
+
+```sh
+python3 -c 'import socket, sys
+with socket.create_connection(("127.0.0.1", int(sys.argv[1]))) as s:
+    s.sendall(b"ping\n")
+    print(s.makefile("rb").read())' 39147
+```
+
+Expect `b'pong\n'` and EOF. The server handles one five-byte request and exits.
+Each read or write waits up to five seconds for readiness. This is a framing
+example with per-wait timeouts, not an HTTP server or a total request deadline.
+
+```sh
+python3 tests/test_linux.py
+# Optional inspection with binutils and strace
+readelf -lW build/loopback.elf
+strace -e trace=network,poll,close ./build/loopback.elf
+```
+
+The suite builds both Goose programs, checks Wasm and ELF headers (including
+absence of PT_INTERP and PT_DYNAMIC), runs the host checks and connects an
+independent TCP client for split, malformed and incomplete requests. The static
+headers establish the absence of a dynamic dependency. The no-libc claim also
+relies on the actual build path and wtime's direct syscall implementation.
+
+## Use from another program
+
+Place [src/linux](src/linux) beside your entry point, or symlink that directory.
+Import `linux.fd` and whichever of `linux.tcp`, `linux.poll`, `linux.wakeup` you need.
+Run `./build.py /path/to/your_app.goose` for `build/your_app.wasm` and
+`build/your_app.elf`. Output names use the source basename. See
+[src/loopback.goose](src/loopback.goose) and [src/check.goose](src/check.goose).
+
+* `linux::listen(ip, port, backlog)` takes four raw IPv4 octets. Use
+  `linux::LOOPBACK` and port 0 for an ephemeral listener, then `local_port`.
+  `accept` returns a new descriptor. For an outbound connection, call
+  `start_connect`, wait for WRITE or failure and check `socket_error` once.
+* Each successful open returns an owned nonblocking, close-on-exec Linux fd.
+  Close it once. Errors are negative Linux errno values, including AGAIN and
+  INTR. Read/write borrow the given bytes only for the call and can be short.
+  Zero on a nonempty read means EOF. Writes use MSG_NOSIGNAL.
+* `watch(set, fd, READ | WRITE)` returns a zero-based slot in a PollSet.
+  `wait(set, timeout_ms)` returns a ready count, zero on timeout, or a negative
+  error. Use -1 for infinite waits. After a successful wait, `ready(set, slot)`
+  gives a mask including ERR, HUP and NVAL. Drain readable bytes even on HUP.
+  `reset` clears the set. `wait_one` returns the mask directly.
+* `wakeup()` creates an eventfd. Use `notify` and `drain` for coalesced wakeups.
+  The caller owns the queue, synchronization and descriptor lifetime. A raw fd
+  can be reused. Keep generation IDs in the application for deferred work.
+
+## Build boundary
+
+The first build downloads three SHA-256-pinned archives into ignored `build/`.
+Later builds recheck and unpack them locally. [build.py](build.py) invokes
+goosew v2026.6-2 with `--target wasm-direct --wasm-memory64` and uses
+wtime-aot v0.14.0 to bootstrap the [pinned rewrite's link_linux_host](https://github.com/mewhhaha/wtime/blob/5349e35a9270489c0b3c622598d2223ea6611d55/scripts/build.py).
+That helper builds a temporary x64 linker containing
+[runner.goose](https://github.com/mewhhaha/wtime/blob/5349e35a9270489c0b3c622598d2223ea6611d55/src/aot/support/runner.goose).
+It resolves wt_socket, wt_recv, wt_send, wt_ctl and wt_reactor, translates
+checked guest slices and emits Linux syscalls. The release compiler alone
+does not supply these private imports. The pinned source is a build dependency.
+See [wtime's MIT notice](WTIME-LICENSE-MIT) for the embedded support.
+
+**Only build code you trust.** These imports grant process-level descriptor and
+network access. They are internal to wtime and can change. This is not a WASI
+sandbox. No other OS, architecture or Wasm runtime is supported here.
+
+The [DD host boundary](https://github.com/mewhhaha/dd/blob/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae/docs/architecture.md#4-platform-and-host-boundaries)
+informs this split. The layer does not implement DD's full POSIX adapter,
+process signals, worker orchestration, DNS, IPv6, TLS or dynamic loading.
+DD and wtime require no source changes to run the example.
