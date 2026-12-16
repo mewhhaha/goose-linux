@@ -89,5 +89,14 @@ sandbox. No other OS, architecture or Wasm runtime is supported here.
 
 The [DD host boundary](https://github.com/mewhhaha/dd/blob/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae/docs/architecture.md#4-platform-and-host-boundaries)
 informs this split. The layer does not implement DD's full POSIX adapter,
-process signals, worker orchestration, DNS, IPv6, TLS or dynamic loading.
+complete process and worker orchestration, DNS, IPv6, TLS or dynamic loading.
 DD and wtime require no source changes to run the example.
+
+## DD guest host
+
+Run `python3 integration/test_dd.py` for the opt-in [DD integration](SPEC.md#l6-opt-in-dd-interpreter-integration)
+and its build audit. Then run `./build/dd_host.elf < trusted-worker.wasm`.
+Use the printed port with `curl --data-binary hello http://127.0.0.1:PORT/invoke`.
+The body is the DD invocation envelope. Stop the host with Ctrl-C.
+This local harness uses DD's direct worker interpreter without its full
+deployment or storage services.

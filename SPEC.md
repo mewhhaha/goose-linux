@@ -55,7 +55,7 @@ signals and completion pipes. No full replacement is claimed. Pen's headless
 renderer and desktop devices are outside this TCP contract. wtime's private
 runner is the implementation reference, with the OS peer as independent oracle.
 
-Pending release gates include DD interpreter parity, guest cleanup, sustained load, signal delivery and
+Pending release gates include full DD service parity, sustained load and
 backpressure. Unimplemented gates do not count as passing tests.
 
 Baseline on Debian 13, Linux 6.18 x64, AMD EPYC 9V74, glibc 2.41 with warm
@@ -74,3 +74,45 @@ join or cancel per child. Close unused inherited descriptors in children.
 Use this only in single-threaded hosts. `remaining_ms` takes nonnegative
 monotonic timestamps, rounds up and caps to signed poll range. Recompute
 after EINTR. `shutdown_fd` is for commands that exit after shutdown.
+
+### L6. Opt-in DD interpreter integration
+
+Run `python3 integration/test_dd.py`. This is a representative isolated
+guest host, not the complete DD server. The harness verifies a downloaded
+archive of DD ca6dff2 and modifies only its disposable copy. It builds the
+[host](integration/dd_host.goose) twice, once under the same cold tool and
+ELF audit as L1. It also checks the running host's /proc mappings for shared
+objects. No compiled fixture or DD source is checked in.
+
+* The staged [adapter](integration/tcp.goose) replaces the POSIX externs.
+  DD retains its handle generation, poll records, HTTP parser and serializer.
+  Loopback is the only permitted bind address. Reads and writes translate
+  retry results according to DD's C contract. TCP_NODELAY and reuse are absent.
+* The host reads a trusted worker (at most 1 MiB) from stdin to EOF, validates
+  it with DD's embedded wtime and announces the port on stdout. POST /invoke
+  returns DD's JSON invocation envelope. The staging script selects the
+  interpreter portion of dd_wasm and rt_run_wasm, replacing the registry
+  lookup with a module handle. The guest runs interpreted in a fresh child.
+* `test_dd_fixtures` uses DD's own dd_fetch and dd_handle generators. The
+  separate echo guest checks request copying and binary result handling for
+  64 HTTP invocations from 12 client threads. The test verifies return to the
+  baseline fd count and no remaining children. `test_timeout_and_shutdown`
+  stalls an HTTP request while serving another, observes the one-second
+  deadline, then checks SIGINT with a live child and SIGTERM on ordinary exit.
+  The invalid module and unreachable instruction cases cover rejection and
+  isolation. A trapped child must not prevent a subsequent invocation.
+* Up to eight children are active. Each owns one connection. The parent
+  cancels and reaps on deadline or shutdown. The deadline covers each child,
+  not startup validation. Process creation and polling are Linux specific.
+  Requires unprivileged clone, /proc, eventfd, signalfd and strace in tests.
+
+On the baseline machine the optimized audited consumer build took 5.54 s,
+producing 2,705,032 Wasm bytes and an 8,083,806-byte ELF. One 64-request run
+took 108 ms including Python client overhead. These measurements do not
+establish capacity. The .elf has no linked DD C host, libc or shared loader.
+
+Still open for full DD adoption are deployment/auth, persistent state,
+Scriptw and its native loader, queue/thread ownership, deferred requests,
+WebSockets, outbound HTTP, crypto, compression, DNS, IPv6, signal restoration,
+large-response backpressure and non-x64 runners. Treat the guest host as a
+local integration target with trusted input, never a public deployment.
