@@ -454,3 +454,21 @@ bridge imports, suspension/resumption, cross-lane module sharing or the
 queue scheduler. No precompiled guest images are accepted. L14 snapshot
 restart and L16 temporary deployment are distinct entries. Production
 admission, persistent writes and reuse across requests remain open.
+
+### L17. DD executor deadlines and permit admission
+
+L10, L14 and L16 now run DD's own runtime/executor.goose deadline,
+wait_ms and expired functions in their parent poll loop. A partial request
+must time out independently of other clients. Interrupting a blocked wait
+must leave each child's absolute deadline unchanged.
+
+Run `python3 integration/test_scheduler.py` in each profile. Require L1
+on a direct build of the same DD executor and verify disabled, clamped
+and expired waits. Independently build DD's actual one-permit init, acquire
+and release sequence. Inspect its generated Wasm even when linking fails.
+An exact unsupported goose.thread_spawn diagnostic gives **BLOCKED** exit
+77 and a CI warning. An unexpected diagnostic fails the gate. Require 16
+complete acquire/release cycles to clear this blocker. L13 separately
+requires owned cross-worker payload delivery and join. The parent process
+still bounds admission by child count. Real permit transfer, native lane
+suspension and asynchronous cancellation remain open.

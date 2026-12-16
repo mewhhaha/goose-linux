@@ -38,6 +38,7 @@ def adapt(src, tree):
                       "    if l == 0 { dd_close(h); return 0; }\n" +
                       text[text.index("    // Only the immutable"):])
     shutil.copyfile(ROOT / "integration/native_dd.goose", dest / "native_dd.goose")
+    shutil.copyfile(src / "runtime/executor.goose", dest / "executor.goose")
     for folder in ["platform", "linux"]:
         (tree / "src" / folder).symlink_to(src / folder)
     modules = ["dd_common", "dd_crypto", "dd_http", "dd_wasm", "deploy", "dd_host"]
@@ -47,6 +48,7 @@ def adapt(src, tree):
         for module in modules:
             text = text.replace(f"import {module};", f"import guest.{module};")
         if name == "dd_host":
+            text = text.replace("import runtime.executor;", "import guest.executor;")
             text = text[:text.index("    if !live.control {")] + '    if !live.control { exit(2); }\n' + text[text.index("    let stop = linux::shutdown_fd();"):]
             text = text.replace("rt_run_wasm(module_id, input,", "rt_run_wasm(live.guest, input,")
         if name == "dd_wasm":

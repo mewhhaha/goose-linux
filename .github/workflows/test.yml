@@ -40,3 +40,12 @@ jobs:
           else
             exit "$rc"
           fi
+      - name: Check DD deadlines and surface permit blocker
+        run: |
+          rc=0
+          python3 integration/test_scheduler.py || rc=$?
+          if [ "$rc" = 77 ]; then
+            echo '::warning::BLOCKED DD executor permits on goose.thread_spawn. Deadline tests passed.'
+          else
+            exit "$rc"
+          fi

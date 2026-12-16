@@ -13,9 +13,10 @@ import wtime.runtime.engine;
 import linux.fd;
 import linux.worker;
 import linux.poll;
+import runtime.executor;
 
 const MAX_CHILDREN: i64 = 8;
-const REQUEST_NS: i64 = 1000000000;
+const REQUEST_MS: i64 = 1000;
 
 struct Child {
     pid: i64 = -1,
@@ -130,12 +131,11 @@ fn serve(listener: i64, stop: i64, live: Deployment&) -> bool {
         let control = if live.control { linux::watch(set, 0, if live.outgoing.len == 0 { linux::READ } else { linux::WRITE }) } else { -1 };
         var free: i64 = -1;
         var timeout: i64 = -1;
-        let now = clock_ns();
         for i in MAX_CHILDREN {
             let c = &children[i];
             if c.pid < 0 { free = i; continue; }
             c.slot = linux::watch(set, c.channel, linux::READ);
-            let ms = linux::remaining_ms(c.deadline, now);
+            let ms = executor::wait_ms(c.deadline, REQUEST_MS);
             if timeout < 0 || ms < timeout { timeout = ms; }
         }
         let accept_slot = if free >= 0 { linux::watch(set, tcp::descriptor(listener), linux::READ) } else { -1 };
@@ -146,7 +146,7 @@ fn serve(listener: i64, stop: i64, live: Deployment&) -> bool {
         for i in MAX_CHILDREN {
             let c = &children[i];
             if c.pid < 0 { continue; }
-            let expired = c.deadline <= clock_ns();
+            let expired = executor::expired(c.deadline);
             if expired || linux::ready(set, c.slot) != 0 {
                 if !release(c, expired) { ok = false; }
             }
@@ -170,7 +170,7 @@ fn serve(listener: i64, stop: i64, live: Deployment&) -> bool {
         }
         tcp::close(peer);
         if pid < 0 { ok = false; break; }
-        children[free] = Child { pid, channel, clock_ns()+REQUEST_NS, -1 };
+        children[free] = Child { pid, channel, executor::deadline(REQUEST_MS), -1 };
     }
     for i in MAX_CHILDREN {
         if children[i].pid > 0 && !release(children[i], true) { ok = false; }
