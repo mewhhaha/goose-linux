@@ -151,4 +151,40 @@ It reads commands on stdin and may create, overwrite, truncate or unlink db.
 
 The API uses wtime's existing preopen, open, read, write, mutate and control
 support. Blocking filesystem calls belong outside the network reactor.
-It does not implement transaction ordering, recovery, locks or WAL.
+It does not implement transaction ordering, recovery or WAL.
+
+### L9. Byte-range locks
+
+Run `python3 tests/test_locks.py` on Linux x86-64 with dpkg-deb and
+/usr/bin/python3. This builds the direct candidate and checks the exact
+SQLite 3.46.1 source ID and Debian library digest used by
+[goose-sqlite](https://github.com/mewhhaha/goose-sqlite/blob/95884db/scripts/reference.sh).
+Only the independent test process loads that library. The candidate receives
+real kernel lock conflicts, never simulated lock results.
+
+* Positive-length signed 64-bit ranges use SEEK_SET and nonblocking Linux
+  F_OFD_SETLK. EAGAIN and EACCES indicate contention on acquisition. Treat
+  other negative results as failures. F_OFD_GETLK tests for conflicts with
+  a write lock. Check your own connection's reservation separately.
+* `test_stock_writer` observes a stock RESERVED lock and verifies a stock
+  transaction fails to commit under Goose SHARED, then succeeds on release.
+  `test_goose_writer` tests the reverse, including PENDING blocking new
+  readers, failed EXCLUSIVE upgrade, retry, explicit unlock and close.
+  The probe uses SQLite's 0x40000000 pending byte, next reserved byte and
+  following 510 shared bytes. The pager owns the actual lock state machine.
+* Each open file description owns its locks. A contending second open in
+  the same process fails and closing it preserves the first owner's lock.
+  Process-scoped POSIX locks would be lost on unrelated closes. Duplicated
+  and fork-inherited descriptors share ownership. Close inherited copies
+  before worker use. Never mix POSIX and OFD ownership for one database
+  inside the same process. Use a local filesystem supporting OFD locking.
+* The temporary x64 linker adds one typed binding in [build.py](build.py).
+  It passes a private 32-byte struct flock to syscall 72 using pointer mask
+  4 for the third argument. Only [support/ofd.goose](support/ofd.goose)
+  selects the two commands. It accepts scalar ranges, never memory pointers
+  from the caller. The verified wtime archive and upstream tree stay intact.
+  The release linker alone does not implement this private host ABI.
+
+These tests exercise rollback-mode contention. WAL shared memory, sector
+guarantees, pager recovery and DD transaction retries remain separate gates.
+The file probe is audited via L1 including the extended linker.

@@ -115,3 +115,10 @@ copy owners. Pass by reference and close each once.
 `(count, rc)`. Handle partial progress even on failure. A short successful
 read means EOF. Use `stat(file, info)`, `truncate(file, size)`, `sync(file)`,
 `unlink(dir, name)` and `sync(dir)`. Status is zero or negative Linux errno.
+
+Import `linux.lock` for nonblocking `lock_shared`, `lock_exclusive`,
+`unlock` and `lock_conflict`. Each takes `(file, start, size)`. Test acquisition
+errors with `lock_busy(rc)`. A query returns 1 for a conflicting owner, 0
+for none, or negative errno. It excludes your own handle. Use separate
+opens per connection and read [L9](SPEC.md#l9-byte-range-locks) before
+forking. Run `python3 tests/test_locks.py` for the independent SQLite check.

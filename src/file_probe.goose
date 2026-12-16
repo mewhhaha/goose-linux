@@ -2,6 +2,12 @@ import std;
 import os;
 import linux.fd;
 import linux.file;
+import linux.lock;
+
+// SQLite unix VFS byte ranges. Lock policy belongs to the pager.
+const PENDING: i64 = 1073741824;
+const RESERVED: i64 = PENDING + 1;
+const SHARED: i64 = PENDING + 2;
 
 fn report(n: i64, rc: i64) {
     var line: u8[>..] = [];
@@ -28,6 +34,20 @@ fn main() {
         else if cmd == "dirsync" { report(0, linux::sync(dir)); }
         else if cmd == "unlink" { report(0, linux::unlink(dir, "db")); }
         else if cmd == "truncate" { report(0, linux::truncate(file, 19)); }
+        else if cmd == "shared" { report(0, linux::lock_shared(file, SHARED, 510)); }
+        else if cmd == "exclusive" { report(0, linux::lock_exclusive(file, SHARED, 510)); }
+        else if cmd == "reserve" { report(0, linux::lock_exclusive(file, RESERVED, 1)); }
+        else if cmd == "reserved" { report(0, linux::lock_conflict(file, RESERVED, 1)); }
+        else if cmd == "pending" { report(0, linux::lock_exclusive(file, PENDING, 1)); }
+        else if cmd == "unlock" { report(0, linux::unlock(file, PENDING, 512)); }
+        else if cmd == "badlock" { report(0, linux::lock_shared(file, PENDING, 0)); }
+        else if cmd == "sibling" {
+            var other = linux::File {};
+            if linux::open_file(dir, "db", other) != 0 { exit(4); }
+            let rc = linux::lock_exclusive(other, RESERVED, 1);
+            if linux::close(other) != 0 { exit(5); }
+            report(0, rc);
+        }
         else if cmd == "stat" {
             var info = linux::FileStat {};
             let rc = linux::stat(file, info);

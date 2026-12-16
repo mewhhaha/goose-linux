@@ -47,7 +47,26 @@ def unpack(stage):
             archive.extractall(stage, members=members, filter="data")
 
 
+def extend_runner(stage):
+    """Attach a typed flock pointer binding to this disposable x64 linker only."""
+    aot = stage / f"wtime-{REV}/src/aot"
+    backend = aot / "x64_process.goose"
+    text = backend.read_text()
+    for marker, addition in [
+        ('name == "wt_ctl" ||', ' name == "gl_ofd" ||'),
+        ('else if name == "sys_fcntl" { process_syscall(a, 72, 3, 0); }',
+         '\n    else if name == "sys_ofd_fcntl" { process_syscall(a, 72, 3, 4); }'),
+    ]:
+        if text.count(marker) != 1:
+            raise SystemExit("unexpected private x64 process ABI")
+        text = text.replace(marker, marker + addition)
+    backend.write_text(text)
+    with (aot / "support/runner.goose").open("ab") as runner:
+        runner.write((ROOT / "support/ofd.goose").read_bytes())
+
+
 def build(stage, sources):
+    extend_runner(stage)
     goosew = str(stage / GOOSE / "bin/goosew")
     bootstrap = str(stage / "wtime-aot")
     script = stage / f"wtime-{REV}/scripts/build.py"
