@@ -16,7 +16,7 @@ WT = "b7bbde582cb0343fb404662cf60cf46708744858"
 SHA = "f87b98eaee971505eb8068b0c09de28feec996050d3394bff3360b1635346512"
 
 
-def adapt(src, tree):
+def adapt(src, tree, restart):
     # Keep the private native pointer resolver inside one audited build.
     # Start at the standalone _start export exactly once, with no DSO init.
     linker = tree / "src/c_api_link.goose"
@@ -42,6 +42,9 @@ def adapt(src, tree):
     for folder in ["platform", "linux"]:
         (tree / "src" / folder).symlink_to(src / folder)
     modules = ["dd_common", "dd_crypto", "dd_http", "dd_wasm", "deploy", "dd_host"]
+    if restart:
+        modules.extend(["sqlite", "restore"])
+        (tree / "src/sqlite").symlink_to(src / "sqlite")
     for name in modules:
         filename = name + ".goose"
         text = (src / filename).read_text().replace("import wtime.", "import ")
@@ -49,7 +52,13 @@ def adapt(src, tree):
             text = text.replace(f"import {module};", f"import guest.{module};")
         if name == "dd_host":
             text = text.replace("import runtime.executor;", "import guest.executor;")
-            text = text[:text.index("    if !live.control {")] + '    if !live.control { exit(2); }\n' + text[text.index("    let stop = linux::shutdown_fd();"):]
+            start = text.index("    if !live.control {")
+            end = text.index("    let stop = linux::shutdown_fd();")
+            if restart:
+                text = ("import guest.restore;\n" + text[:start] +
+                        '    if !live.control || !restore(live) { exit(2); }\n' + text[end:])
+            else:
+                text = text[:start] + '    if !live.control { exit(2); }\n' + text[end:]
             text = text.replace("rt_run_wasm(module_id, input,", "rt_run_wasm(live.guest, input,")
         if name == "dd_wasm":
             text = "import guest.native_dd;\n" + text
@@ -69,7 +78,7 @@ def adapt(src, tree):
         (dest / filename).write_text(text)
 
 
-def compile_host(work):
+def compile_host(work, restart):
     dd = work / ("dd-"+REV)
     build.unpack(work)
     source = OUT / (SHA + ".tar.gz")
@@ -86,7 +95,7 @@ def compile_host(work):
         a.extractall(work, members=[m for m in a if m.name.startswith(
             (f"wtime-{WT}/src/", f"wtime-{WT}/scripts/"))], filter="data")
     tree = work / ("wtime-"+WT)
-    adapt(dd / "src", tree)
+    adapt(dd / "src", tree, restart)
     spec = importlib.util.spec_from_file_location("wt", tree / "scripts/build.py")
     w = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w)
@@ -112,4 +121,4 @@ def compile_host(work):
 if __name__ == "__main__":
     if build.OPT not in ("-O0", "-O2") or os.getenv("GOOSEW_DAEMON") != "0":
         raise SystemExit("use test_native_dd.py")
-    compile_host(Path(sys.argv[1]).resolve())
+    compile_host(Path(sys.argv[1]).resolve(), sys.argv[2:] == ["--restart"])

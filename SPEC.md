@@ -351,7 +351,7 @@ on a control-table write transaction with both primary indexes, history
 and active update. The pinned Goose SQLite KV/Memory writer targets shard
 tables. Keep control persistence in that project instead of introducing
 a parallel deployment log. This gate cannot establish scheduler, live WAL,
-Scriptw or arbitrary DD startup parity. CI reports L12 and L14 unavailable
+Scriptw or arbitrary DD startup parity. CI reports L12, L14 and L18 unavailable
 without a private checkout. A passing public-fixture job alone covers neither.
 
 ### L15. Shared WAL-index host primitives
@@ -452,7 +452,7 @@ This gate exercises the native driver used by Scriptw, including Wasm
 translation in the request process. It does not execute JS, Scriptw
 bridge imports, suspension/resumption, cross-lane module sharing or the
 queue scheduler. No precompiled guest images are accepted. L14 snapshot
-restart and L16 temporary deployment are distinct entries. Production
+restart and L16 temporary deployment are distinct entries. L18 combines the reader and native driver. Production
 admission, persistent writes and reuse across requests remain open.
 
 ### L17. DD executor deadlines and permit admission
@@ -472,3 +472,17 @@ complete acquire/release cycles to clear this blocker. L13 separately
 requires owned cross-worker payload delivery and join. The parent process
 still bounds admission by child count. Real permit transfer, native lane
 suspension and asynchronous cancellation remain open.
+
+### L18. Native DD restart from SQLite
+
+The L14 command now also builds and audits a second standalone host by
+combining the pinned SQLite reader with L16's embedding driver. In both
+profiles, select one stock-created active dd_fetch version, change its
+response using another stored deployment, and roll back to the original
+ID across three independent starts. Require the same stock LEFT JOIN,
+byte-identical backup, closed file, public host routing and rejection of
+control writes as L14. The interpreter also accepts dd_handle. Require
+native restart to refuse that deployment before announcing a port.
+The combined -O2 cold build measured 8.79 s, 4,662,979 Wasm bytes and
+13,074,432 ELF bytes locally. This covers restart from a preexisting
+offline backup. Live persistence and WAL recovery remain outside the gate.

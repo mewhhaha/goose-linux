@@ -30,7 +30,7 @@ jobs:
       - run: python3 integration/test_native_dd.py
       - run: python3 tests/test_native.py
       - name: Record private compatibility gate
-        run: echo '::notice::L12 and L14 NOT RUN here. Requires a separate private goose-sqlite checkout. See SPEC.md.'
+        run: echo '::notice::L12, L14 and L18 NOT RUN here. Requires a separate private goose-sqlite checkout. See SPEC.md.'
       - name: Check affinity and surface queue blocker
         run: |
           rc=0

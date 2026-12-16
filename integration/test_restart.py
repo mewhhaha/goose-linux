@@ -36,6 +36,8 @@ def stage(checkout, dest):
                      "    if !live.control || !restore(live) { exit(2); }\n" + main[j:])
     subprocess.run([ROOT / "build.py", src / "dd_package.goose", entry], cwd=ROOT, check=True, timeout=240)
     subprocess.run([sys.executable, "tests/audit.py", entry], cwd=ROOT, check=True, timeout=300)
+    from test_native_dd import compile_and_audit
+    compile_and_audit(dest, restart=True)
     subprocess.run(["bash", "-ec", 'source scripts/reference.sh && /usr/bin/python3 -B "$1" --oracle "$2"',
                     "gate", Path(__file__).resolve(), dd], cwd=dest, timeout=180, check=True)
 
@@ -45,6 +47,7 @@ class Restart(unittest.TestCase):
     def setUpClass(cls):
         helpers = runpy.run_path(DD / "tests/e2e.py")
         cls.guests = {k: helpers[f"build_pure_wasm_{k}_worker"]() for k in ["fetch", "handle"]}
+        cls.guests["second"] = cls.guests["fetch"].replace(b"wasm-fetch-ok", b"fetch-updated")
         sql = (DD / "src/dd_storage.goose").read_text()
 
         def query(start):
@@ -87,13 +90,21 @@ class Restart(unittest.TestCase):
             c.close()
 
     def test_restart(self):
-        for i, (key, expected) in enumerate([("fetch", (201, "yes", b"wasm-fetch-ok")),
-                                             ("handle", (200, None, b"wasm-handle-ok")),
-                                             ("fetch", (201, "yes", b"wasm-fetch-ok"))]):
+        self.exercise(BIN, "handle", (200, None, b"wasm-handle-ok"))
+
+    def test_native_restart(self):
+        native = DD.parent / "native.elf"
+        self.exercise(native, "second", (201, "yes", b"fetch-updated"))
+        self.change(self.activate, ("example", "handle", 9))
+        self.reject(native)
+
+    def exercise(self, binary, alternate, result):
+        first = ("fetch", (201, "yes", b"wasm-fetch-ok"))
+        for i, (key, expected) in enumerate([first, (alternate, result), first]):
             rows = self.change(self.activate, ("example", key, i+2))
             self.assertEqual([r[:2] for r in rows], [("example", key)])
             before = self.db.read_bytes()
-            with controlled(BIN, self.root) as (p, port, ctrl):
+            with controlled(binary, self.root) as (p, port, ctrl):
                 self.assertNotIn(str(self.db), [str(f.readlink()) for f in Path(f"/proc/{p.pid}/fd").iterdir()])
                 self.assertEqual(public(port), expected)
                 self.assertEqual(public(port, host="other.fixture.test")[0], 404)
@@ -103,9 +114,9 @@ class Restart(unittest.TestCase):
             self.assertEqual(self.db.read_bytes(), before)
             self.assertEqual(list(self.root.iterdir()), [self.db])
 
-    def reject(self):
+    def reject(self, binary=BIN):
         before = self.db.read_bytes()
-        run = subprocess.run([BIN, "--allow-files", ".", "--", "--control"], cwd=self.root,
+        run = subprocess.run([binary, "--allow-files", ".", "--", "--control"], cwd=self.root,
                              input=b"", capture_output=True, timeout=5)
         self.assertEqual((run.returncode, run.stdout), (2, b""), run.stderr)
         self.assertEqual(self.db.read_bytes(), before)

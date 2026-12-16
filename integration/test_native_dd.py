@@ -19,12 +19,14 @@ sys.path.insert(0, str(ROOT / "tests"))
 from audit import static_elf
 
 
-def compile_and_audit(work):
-    prepare(work)
+def compile_and_audit(work, restart=False):
+    if not restart:
+        prepare(work)
     trace = work / "compile.trace"
     start = time.monotonic()
     subprocess.run(["strace", "-qq", "-f", "-e", "trace=execve,execveat,open,openat,openat2",
-                    "-s", "1024", "-o", trace, sys.executable, ROOT / "integration/native_build.py", work],
+                    "-s", "1024", "-o", trace, sys.executable, ROOT / "integration/native_build.py", work,
+                    *(["--restart"] if restart else [])],
                    env=dict(os.environ, GOOSEW_DAEMON="0"), timeout=300, check=True)
     seen = set()
     for line in trace.read_text().splitlines():

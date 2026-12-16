@@ -142,7 +142,8 @@ for the CPU affinity binding and the remaining DD thread queue blocker.
 
 For the opt-in DD restart gate, see [L14](SPEC.md#l14-dd-restart-from-an-immutable-control-database).
 Run `python3 integration/test_restart.py /path/to/goose-sqlite` in each
-profile. It uses disposable SQLite backups and loopback requests. A persistent
+profile. It runs the interpreter and the [native driver](SPEC.md#l18-native-dd-restart-from-sqlite)
+against disposable SQLite backups and loopback requests. A persistent
 deployment can be read on restart. The adapter cannot persist a new one.
 
 For the [shared file mapping and barrier API](SPEC.md#l15-shared-wal-index-host-primitives)
