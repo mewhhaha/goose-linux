@@ -28,3 +28,12 @@ jobs:
       - run: python3 tests/test_native.py
       - name: Record private compatibility gate
         run: echo '::notice::L12 NOT RUN here. Requires a separate private goose-sqlite checkout. See SPEC.md.'
+      - name: Check affinity and surface queue blocker
+        run: |
+          rc=0
+          python3 tests/test_threads.py || rc=$?
+          if [ "$rc" = 77 ]; then
+            echo '::warning::BLOCKED goose.thread_spawn. Affinity alone passed. Private HTTPS test requires separate checkout.'
+          else
+            exit "$rc"
+          fi

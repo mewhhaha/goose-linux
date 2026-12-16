@@ -272,3 +272,38 @@ This establishes candidate behavior for the consumer's bounded rollback
 fixtures. It leaves the full DD WAL and production power-loss gates open.
 The private consumer checkout is a separate required integration gate.
 Ordinary single-repository CI records it as unrun.
+
+### L13. Processor affinity and the typed queue boundary
+
+Run `python3 tests/test_threads.py` and, with a private clone containing
+[HTTPS a0aca4f](https://github.com/mewhhaha/goose-https/tree/a0aca4fe26524274a259fbf1b4eef3539caa39ef),
+`python3 integration/test_https_threads.py /path/to/goose-https`. Set
+GOOSE_OPT=-O0 or -O2. The latter test stages the exact worker probe and
+uses the consumer's v2026.6-5 goosew, v0.15.0 wtime-aot and temporary Linux
+linker. Both tests require the same verified wtime 5349e35 sources. The
+private checkout gate runs separately from CI.
+
+Only the disposable x64 linker admits `goose.hardware_threads () -> i64`.
+It resolves to wtime's existing wt_parallelism, backed by sched_getaffinity
+with a 1024-byte mask and a fallback of 1. This counts allowed logical CPUs.
+It does not model cgroup time quotas, GOOSE_THREADS or worker stack limits.
+A tiny independently assembled import fixture avoids goosew folding the
+single-thread query to a constant. Both profiles returned 1, 2 and 5 with
+the corresponding affinity masks and refused a different result signature.
+
+**BLOCKED**. Both exact consumer builds and our queue probe now stop at
+`goose.thread_spawn (i32, i64, i32, i32) -> i64`. Exit 77 identifies only
+this known diagnostic. CI emits a warning. Other errors fail the run.
+Success requires real delivery of an owned byte builder and worker join.
+The module also imports thread_wait, qput, qget, qpoll and qlimit.
+A correct implementation needs a per-worker Wasm instance, its allocator,
+worker export dispatch, typed packet transfer, queue limits, wakeup, failure
+and join semantics. The existing request fork gives each child private
+memory and does not implement these primitives. Keep the current HTTP
+process adapter until actual queue and DD scheduler tests pass.
+
+For another verified temporary build call
+`build.install_runner_bindings(wtime_source_root)` immediately after
+extracting the pinned source and before loading its scripts/build.py.
+Use a fresh tree per linker. This helper also installs L9. Never apply
+it to an upstream checkout or to a general-purpose guest compiler.

@@ -135,3 +135,7 @@ It generates its own images. Do not run untrusted precompiled input.
 With a [pinned private SQLite checkout](SPEC.md#l12-private-sqlite-consumer-gate)
 run `python3 integration/test_sqlite.py /path/to/goose-sqlite` for both
 direct profiles of the SQLite consumer's own rollback and recovery suite.
+
+See [L13](SPEC.md#l13-processor-affinity-and-the-typed-queue-boundary)
+for the CPU affinity binding and the remaining DD thread queue blocker.
+`python3 tests/test_threads.py` currently exits 77 after verifying affinity.
