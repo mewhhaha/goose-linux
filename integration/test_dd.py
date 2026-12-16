@@ -79,7 +79,7 @@ def invoke(port, body, chunked=False):
 
 
 @contextlib.contextmanager
-def controlled(binary=HOST, directory=None):
+def controlled(binary=HOST, directory=None, prefix=()):
     with contextlib.ExitStack() as stack:
         owner, child = socket.socketpair()
         stack.enter_context(owner)
@@ -87,7 +87,7 @@ def controlled(binary=HOST, directory=None):
         owner.settimeout(5)
         child.setblocking(False)
         grant = ["--allow-files", "."] if directory else []
-        with subprocess.Popen([binary, *grant, "--", "--control"], cwd=directory,
+        with subprocess.Popen([*prefix, binary, *grant, "--", "--control"], cwd=directory,
                               stdin=child, stdout=subprocess.PIPE) as p:
             child.close()
             try:
@@ -109,6 +109,17 @@ def package(guest, name="Example", temporary=True):
         return subprocess.check_output([OUT / "dd_package.elf", "--allow-files", ".", "--",
                                         "package-deploy", name, "worker.wasm", "--public",
                                         *(["--temporary"] if temporary else [])], cwd=d, timeout=5)
+
+
+def with_clock(fetch, helpers):
+    # Add a valid unused DD clock import. Increment defined export
+    # indices, so rejection depends on the closed-worker policy.
+    section, vec, name = (helpers[k] for k in ("wasm_section", "wasm_vec", "wasm_str"))
+    types = b"\x03"+fetch[11:10+fetch[9]]+bytes.fromhex("60 00 01 7e")
+    imp = vec([name("dd")+name("now_ms")+bytes([0, 2])])
+    tail = fetch[10+fetch[9]:].replace(b"dd_alloc\0\0", b"dd_alloc\0\1")
+    tail = tail.replace(b"dd_fetch\0\1", b"dd_fetch\0\2")
+    return fetch[:8]+section(1, types)+section(2, imp)+tail
 
 
 def request_for(body):
@@ -146,6 +157,7 @@ class DD(unittest.TestCase):
             helpers = runpy.run_path(dd / "tests/e2e.py")
             cls.handle = helpers["build_pure_wasm_handle_worker"]()
             cls.fetch = helpers["build_pure_wasm_fetch_worker"]()
+            cls.clock = with_clock(cls.fetch, helpers)
             # Independent echo variant. Return (len << 32) | pointer, so
             # successful results depend on all bytes written to guest memory.
             section, vec, leb = (helpers[k] for k in ("wasm_section", "wasm_vec", "leb_u32"))
@@ -156,6 +168,12 @@ class DD(unittest.TestCase):
                 return prelude + section(10, vec([leb(len(fn))+fn for fn in (alloc, body)]))
             cls.echo = worker(echo)
             cls.trap = worker(bytes.fromhex("00 00 0b"))  # unreachable
+
+    def test_clock_import(self):
+        with controlled() as (_, port, ctrl):
+            ctrl.sendall(request_for(package(self.clock)))
+            self.assertTrue(ack(ctrl)["ok"])
+            self.assertEqual(public(port), (201, "yes", b"wasm-fetch-ok"))
 
     def test_package_deploy_and_serve(self):
         package_a = package(self.fetch)

@@ -403,3 +403,54 @@ A concurrent shrink can cause SIGBUS. No live network filesystem support.
   checkpoint/reset rules. Consumer acceptance requires a Goose reader
   surviving concurrent commits and checkpoints, followed by two-way
   restart and crash tests. A frozen WAL fixture alone cannot prove this.
+
+### L16. Native DD fetch through the staged guest driver
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_native_dd.py`
+and repeat with -O0. Run L10 alongside it. Only use trusted, disposable
+packages. Native execution and the private linker's pointer imports are
+privileged. This test is unsuitable for untrusted tenants.
+
+**Build.** Stage L10's DD pin with the exact wtime source from its build.sh
+(`b7bbde582cb0343fb404662cf60cf46708744858`, SHA-256 verified archive).
+Keep the same pinned goosew and wtime-aot binaries as L1. Only in a private
+temporary directory, compile DD's guest.driver with its host and wtime's
+Goose embedding code into one memory64 module. Change the private embedding
+linker's target to a standalone ELF. Use the standalone _start once, omit
+DSO initialization and delete the transient linker after use. Preserve
+wtime's typed native pointer resolver only in that private build. This
+eliminates the need for DD's memfd, dlopen, dlsym and pthread C bridge in
+this single-owner case. A second general-purpose dynamic loader would
+duplicate the resolver and introduce another lifetime protocol.
+
+**Runtime.** Start L10's control channel, package a real dd_fetch worker,
+POST it, and request the public host on loopback. Retain DD's request,
+response and worker validation code. Admission uses DD's existing module
+and export checks. Require dd_alloc and dd_fetch. Reject any imports and
+start sections before instantiation. The L10 interpreter accepts the same
+valid dd.now_ms import that the native gate rejects. Cold-compile and run
+in one child per request through DD's dd_dispatch OPEN, RESET, ALLOC,
+WRITE, FETCH, READ and CLOSE operations. Native words and handles remain
+inside the host. Limit fuel to 10 million, set the driver page ceiling to
+256 on reset, bound the copied response to 1 MiB and retain the parent's
+one-second child deadline. The page ceiling applies after instantiation.
+
+**Evidence.** Trace the consumer compile after fetching and staging DD.
+Reject C/native object inputs and unexpected tools. Check Wasm magic and
+static ELF segments separately. Trace the ELF with four requests. Require
+one exec, no shared library opens and an executable mapping followed by
+munmap in each request child. Exercise a normal response, unreachable,
+an infinite loop and healthy replacement. Independently require method
+bytes to affect the response across 16 concurrent GET/POST requests,
+failed replacement preservation, stalled-client timeout, SIGINT shutdown
+and child reaping. On this x64 host an audited -O2 build took 9.29 s,
+produced 4,598,247 Wasm bytes and 12,891,807 ELF bytes, and served 16
+requests at concurrency four in 43 ms. No throughput guarantee.
+
+**Limits.** The staged closed-worker linker has no guest callback bindings.
+This gate exercises the native driver used by Scriptw, including Wasm
+translation in the request process. It does not execute JS, Scriptw
+bridge imports, suspension/resumption, cross-lane module sharing or the
+queue scheduler. No precompiled guest images are accepted. L14 snapshot
+restart and L16 temporary deployment are distinct entries. Production
+admission, persistent writes and reuse across requests remain open.

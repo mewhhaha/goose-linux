@@ -149,3 +149,9 @@ For the [shared file mapping and barrier API](SPEC.md#l15-shared-wal-index-host-
 run `python3 tests/test_shared.py`. The probe reads a live stock SQLite
 WAL index and checks writer and checkpoint exclusion. The SQLite pager
 owns the transaction and recovery protocols.
+
+[Native DD fetch](SPEC.md#l16-native-dd-fetch-through-the-staged-guest-driver)
+is an opt-in closed-worker integration. Run `python3 integration/test_native_dd.py`
+with each profile. The private build links DD's guest driver into the
+standalone host. It accepts import-free dd_fetch fixtures only. Do not
+expose its control channel or run untrusted code.
