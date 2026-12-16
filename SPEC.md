@@ -55,8 +55,7 @@ signals and completion pipes. No full replacement is claimed. Pen's headless
 renderer and desktop devices are outside this TCP contract. wtime's private
 runner is the implementation reference, with the OS peer as independent oracle.
 
-Pending release gates include DD interpreter parity, worker cancellation,
-monotonic deadlines, guest cleanup, sustained load, signal delivery and
+Pending release gates include DD interpreter parity, guest cleanup, sustained load, signal delivery and
 backpressure. Unimplemented gates do not count as passing tests.
 
 Baseline on Debian 13, Linux 6.18 x64, AMD EPYC 9V74, glibc 2.41 with warm
@@ -64,3 +63,14 @@ archives and cold compiler cache. Traced builds took 3.55 seconds at -O0
 (205,674-byte ELF) and 4.48 seconds at -O2 (234,410-byte ELF). The optimized
 50-process check measured 1.78 ms median and 2.34 ms p95 including client
 and subprocess overhead. Re-run on the target machine before comparing.
+
+### L5. Child lifecycle
+
+`test_host_calls` creates a worker via the trusted runner, observes its
+eventfd wakeup, cancels and reaps it, and requires ECHILD on a subsequent
+wait. A second worker exits normally and its raw status must survive join.
+The host owns one endpoint of a blocking seqpacket pair and exactly one
+join or cancel per child. Close unused inherited descriptors in children.
+Use this only in single-threaded hosts. `remaining_ms` takes nonnegative
+monotonic timestamps, rounds up and caps to signed poll range. Recompute
+after EINTR. `shutdown_fd` is for commands that exit after shutdown.

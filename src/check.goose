@@ -4,6 +4,7 @@ import linux.fd;
 import linux.tcp;
 import linux.poll;
 import linux.wakeup;
+import linux.worker;
 
 fn check(ok: bool, label: const u8[:]) {
     if !ok { write_stderr(label); write_stderr("\n"); exit(1); }
@@ -53,5 +54,29 @@ fn main() {
     check(linux::close(client) == 0, "close client");
     check(linux::wait_one(peer, linux::READ, 1000) > 0 && linux::read(peer, buf) == 0, "EOF");
     check(linux::close(peer) == 0 && linux::close(listener) == 0, "close server");
+    check(linux::remaining_ms(1, 2) == 0 && linux::remaining_ms(1, 0) == 1, "deadline");
+    check(linux::remaining_ms(9223372036854775807, 0) == 2147483647, "deadline cap");
+    let event = linux::wakeup();
+    check(event >= 0, "worker event");
+    let pid, channel = linux::fork_worker();
+    check(pid >= 0, "fork");
+    if pid == 0 {
+        check(linux::notify(event) == 0, "child notify");
+        check(linux::close(event) == 0, "child close");
+        let _ = linux::wait_one(channel, linux::READ, -1);
+        exit(3);
+    }
+    check(linux::wait_one(event, linux::READ, 1000) == linux::READ, "worker wakeup");
+    check(linux::drain(event) == 0, "worker drain");
+    check(linux::cancel(pid) == 0, "cancel");
+    check(linux::join(pid) == -10, "cancel already reaped child");
+    check(linux::close(channel) == 0 && linux::close(event) == 0, "channel cleanup");
+    let done, completion = linux::fork_worker();
+    check(done >= 0, "second fork");
+    if done == 0 { exit(7); }
+    check(linux::wait_one(completion, linux::READ, 1000) > 0, "exit readiness");
+    check(linux::join(done) == 7 << 8, "wait status");
+    check(linux::close(completion) == 0, "completion cleanup");
+    check(linux::cancel(0) == linux::INVALID && linux::join(-1) == linux::INVALID, "invalid pid");
     write_stdout("Linux host checks passed\n");
 }

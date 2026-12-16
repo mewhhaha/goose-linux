@@ -47,3 +47,11 @@ fn wait_one(fd: i64, events: i64, timeout_ms: i64) -> i64 {
     if rc <= 0 { return rc; }
     return ready(set, slot);
 }
+
+// Round up a monotonic deadline to milliseconds. Call again after EINTR
+// instead of restarting a relative timeout. Long waits are capped to i32.
+fn remaining_ms(deadline_ns: i64, now_ns: i64) -> i64 {
+    if deadline_ns <= now_ns { return 0; }
+    let ns = deadline_ns - now_ns;
+    return if ns > 2147483647000000 { 2147483647 } else { 1 + (ns-1)/1000000 };
+}
