@@ -48,4 +48,47 @@ def prepare(stage):
     wasm.write_text(w[:w.index("import scriptw.host")] + "import json;\nimport base64;\nimport platform.http;\n" +
                     w[w.index("var g_pool_wasm"):w.index("fn scriptw_compile")] +
                     w[w.index("const DD_LOG"):w.index("// Only the bounded host cache")] + header + invoke)
+    package_sources(src, worker)
     return dd
+
+
+def package_sources(src, worker):
+    """Select the offline package-deploy path and server's pure Wasm parser."""
+    import re
+    cli = (src / "dd_cli.goose").read_text()
+    package = cli[cli.index("        if cmd_idx + 2 >= argc", cli.index('if cmd[..] == "deploy"')):]
+    package = (package[:package.index('            else if fl[..] == "--assets-dir"')] +
+               '            else { exit(2); }\n            j += 1;\n        }\n' +
+               package[package.index("        var file_bytes:"):package.index("        if assets_dir.len > 0")] +
+               package[package.index("        var body: u8[>..] = [];", package.index("        let is_wasm_file")):
+                       package.index("        finish_deploy(")])
+    package = package.replace("var filter = AssetFilter {};", "").replace("process::exit", "exit")
+    (src / "dd_package.goose").write_text("""import std;
+import os;
+import json;
+import base64;
+import dd_common;
+fn main() {
+    let argc = arg_count();
+    let cmd_idx: i64 = 1;
+    var cmd: u8[>..] = [];
+    arg(cmd_idx, cmd);
+    if cmd[..] != "package-deploy" { exit(2); }
+""" + package + '    write_stdout(body);\n    write_stdout("\\n");\n}\n')
+
+    server = (src / "dd_server.goose").read_text()
+    deploy = server[server.index("fn handle_deploy_request"):server.index("fn handle_mint_token")]
+    parse = deploy[deploy.index("    var doc:"):deploy.index("    if is_public_endpoint {\n        var cap_err")]
+    parse = re.sub(r"send_error\(cidx, ERR_BAD_REQUEST, (.*?), is_head, req.keep_alive\);", r"err_out.append(\1);", parse)
+    parse = parse.replace("return;", "return false;")
+    guest = worker[worker.index("    // Detect pure Wasm worker"):worker.index("    var scriptw = false;", worker.index("    // Detect pure Wasm worker"))]
+    reply = deploy[deploy.index('    resp_body.append('):deploy.index('    send_json(cidx, 200, resp_body')]
+    route = server[server.index("fn extract_public_worker_from_host"):server.index("fn route_public")]
+    route = route.replace("g_srv.public_base_domain[..]", '"fixture.test"')
+    response = worker[worker.index("fn decode_response("):worker.index("// --- Invoke a worker's wake")]
+    entry = (ROOT / "integration/deploy.goose").read_text()
+    for key, code in [("// DD_PARSE", parse), ("// DD_MODULE", guest), ("// DD_REPLY", reply)]:
+        if entry.count(key) != 1 or not code.strip():
+            raise ValueError(key)
+        entry = entry.replace(key, code)
+    (src / "deploy.goose").write_text(entry + route + response)

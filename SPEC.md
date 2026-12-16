@@ -188,3 +188,40 @@ real kernel lock conflicts, never simulated lock results.
 These tests exercise rollback-mode contention. WAL shared memory, sector
 guarantees, pager recovery and DD transaction retries remain separate gates.
 The file probe is audited via L1 including the extended linker.
+
+### L10. Temporary DD package, replacement and public routing
+
+Run `python3 integration/test_dd.py` in each profile. It builds and audits
+both `dd_package` and `dd_host`. The fixture uses the same verified archive
+as L6. No consumer files change. Scope is one local volatile worker with
+a trusted control process. The public HTTP listener is loopback-only.
+
+1. Stage DD's package-deploy flag parsing, Wasm detection and JSON builder.
+   Run `dd_package.elf --allow-files . -- package-deploy Example worker.wasm --public --temporary`
+   in a disposable input directory. Verify CompiledWasm bytes independently.
+2. Pass a nonblocking Unix stream on fd 0 to `dd_host.elf -- --control`.
+   Only this owner can submit a single outstanding HTTP POST /v1/deploy.
+   The test exercises a fragmented request while the previous worker serves.
+   Control EOF stops the host. Malformed HTTP, pipelining or exceeding
+   1.5 MiB of control framing also terminates this test host.
+3. DD's request parser, strict deployment fields, worker name and config
+   validation, pure Wasm detection and ABI check run before publication.
+   The fixture rejects unsupported capabilities. Store only an active
+   name, module handle and up to 1 MiB of compact Wasm. Deployment IDs
+   are local counters. Validation is synchronous in the parent, so only
+   load trusted test packages. Deadlines cover requests after accept.
+4. DD's public host extraction uses fixture.test. The host maps successful
+   requests through rt_run_wasm, decode_response and http_write_response.
+   Verify status, guest headers, body, HEAD, case and port handling, wrong
+   host and denial of control paths on the loopback listener. An accepted
+   child finishes against its inherited snapshot while later connections
+   observe the new generation. A failed update preserves the live bytes.
+   Eighteen wrong-ABI modules exercise recovery after the DD pool rotates.
+
+`test_package_deploy_and_serve` and `test_reject_replacement` cover this
+opt-in path. The original raw-guest entry remains the L6 interpreter and
+transport regression. This is a subset of DD, with no persisted deployment,
+auth token, TTL scheduler, queue, application cache, assets, bindings, JS
+or Scriptw loader. Future DD storage and WAL belong to goose-sqlite.
+Outbound HTTPS belongs to goose-https. Linux still needs integration with
+the real scheduler and a decision on native Scriptw artifact loading.

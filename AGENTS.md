@@ -4,7 +4,7 @@ Plan each change at two horizons. Record the immediate deliverable and the
 long-term interface, together with the test that permits the next step.
 
 * **Near term** — maintain a reproducible Linux x64 build and syscall contract.
-  Exercise a real isolated DD interpreter request with poll, worker cancellation,
+  Exercise temporary DD package replacement and isolated interpreter requests with poll, worker cancellation,
   wakeups and bounded teardown. Test stable pager handles and byte-range locks against stock SQLite.
   Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep

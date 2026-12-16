@@ -122,3 +122,9 @@ errors with `lock_busy(rc)`. A query returns 1 for a conflicting owner, 0
 for none, or negative errno. It excludes your own handle. Use separate
 opens per connection and read [L9](SPEC.md#l9-byte-range-locks) before
 forking. Run `python3 tests/test_locks.py` for the independent SQLite check.
+
+For the [temporary deployment workflow](SPEC.md#l10-temporary-dd-package-replacement-and-public-routing),
+run `python3 integration/test_dd.py DD.test_package_deploy_and_serve DD.test_reject_replacement`.
+The tests build the staged DD package-deploy and host commands, provide the
+private control socket, issue real HTTP requests and reap the guest processes.
+No service or credentials are required.

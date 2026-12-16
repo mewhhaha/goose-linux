@@ -6,6 +6,8 @@ import base64;
 import json;
 import platform.tcp;
 import dd_http;
+import dd_common;
+import deploy;
 import dd_wasm;
 import wtime.runtime.engine;
 import linux.fd;
@@ -49,12 +51,13 @@ fn peer_ready(peer: i64, writing: bool) -> bool {
     return tcp::wait(set, -1) > 0 && tcp::ready(set, 0) > 0;
 }
 
-fn serve_request(peer: i64, module_id: wrt::ModuleHandle) {
+fn serve_request(peer: i64, live: const Deployment&) {
     var wire: u8[>..] = [];
     var req = HttpRequest {};
     var buf: u8[4096] = [0; 4096];
     var status: i64 = 400;
     var response: u8[>..] = [];
+    var fields: u8[>..] = [];
     while wire.len < 65536 {
         if !peer_ready(peer, false) { return; }
         let n = tcp::read(peer, buf);
@@ -63,16 +66,44 @@ fn serve_request(peer: i64, module_id: wrt::ModuleHandle) {
         wire.append(buf[..n]);
         let parsed = http_parse_request(wire, 32768, req);
         if parsed == 0 { continue; }
-        if parsed < 0 || req.path[..] != "/invoke" || req.method[..] != "POST" { break; }
+        if parsed < 0 { break; }
+        if live.control {
+            var host: u8[>..] = [];
+            var worker: u8[>..] = [];
+            if !http_req_header(req, "host", host) { break; }
+            if req.path[..] == "/v1" || ascii_starts_with(req.path[..], "/v1/") ||
+               !extract_public_worker_from_host(host, worker) || worker[..] != live.name[..] {
+                status = 404;
+                break;
+            }
+            req.target.clear();
+            req.target.append("http://");
+            req.target.append(ascii_trim(host));
+            req.target.append(req.path);
+            if req.query.len > 0 { req.target.push('?'); req.target.append(req.query); }
+        } else if req.path[..] != "/invoke" || req.method[..] != "POST" { break; }
         var input: u8[>..] = [];
         var err: u8[>..] = [];
         request_json(req, input);
-        if rt_run_wasm(module_id, input, response, err) { status = 200; }
+        var module_id = live.module_id;
+        if !wrt::module_handle_valid(g_wtime, module_id) { module_id = wasm_compile(live.guest, err); }
+        if module_id.index >= 0 && rt_run_wasm(module_id, input, response, err) {
+            status = 200;
+            if live.control {
+                var body: u8[>..] = [];
+                var ws: u8[>..] = [];
+                if !decode_response(response, status, fields, body, ws, err) || ws.len > 0 {
+                    fields.clear(); body.clear(); status = 500;
+                }
+                response.clear();
+                response.append(body);
+            }
+        }
         else { status = 500; response.clear(); }
         break;
     }
     wire.clear();
-    http_write_response(status, "application/json", "", response, false, false, wire);
+    http_write_response(status, if live.control { "" } else { "application/json" }, fields, response, req.method[..] == "HEAD", false, wire);
     var sent: i64 = 0;
     while sent < wire.len {
         if !peer_ready(peer, true) { return; }
@@ -89,13 +120,14 @@ fn release(c: Child&, cancel: bool) -> bool {
     return rc >= 0 && closed == 0;
 }
 
-fn serve(listener: i64, stop: i64, module_id: wrt::ModuleHandle) -> bool {
+fn serve(listener: i64, stop: i64, live: Deployment&) -> bool {
     var children: Child[8] = [Child {}; 8];
     var set = linux::PollSet {};
     var ok = true;
     while ok {
         linux::reset(set);
         let shutdown = linux::watch(set, stop, linux::READ);
+        let control = if live.control { linux::watch(set, 0, if live.outgoing.len == 0 { linux::READ } else { linux::WRITE }) } else { -1 };
         var free: i64 = -1;
         var timeout: i64 = -1;
         let now = clock_ns();
@@ -119,6 +151,7 @@ fn serve(listener: i64, stop: i64, module_id: wrt::ModuleHandle) -> bool {
                 if !release(c, expired) { ok = false; }
             }
         }
+        if live.control && linux::ready(set, control) != 0 && !advance_control(live) { break; }
         if !ok || free < 0 || linux::ready(set, accept_slot) == 0 { continue; }
         let peer = tcp::accept(listener);
         if peer == -2 { continue; }
@@ -128,7 +161,8 @@ fn serve(listener: i64, stop: i64, module_id: wrt::ModuleHandle) -> bool {
             tcp::close(listener);
             let _ = linux::close(stop);
             for c in children { if c.pid > 0 { let _ = linux::close(c.channel); } }
-            serve_request(peer, module_id);
+            if live.control { let _ = linux::close(0); }
+            serve_request(peer, live);
             tcp::close(peer);
             // Keep the channel open until process exit so a hangup implies
             // that it is safe for the parent to perform a blocking join.
@@ -145,11 +179,15 @@ fn serve(listener: i64, stop: i64, module_id: wrt::ModuleHandle) -> bool {
 }
 
 fn main() {
-    var guest: u8[>..] = [];
-    var err: u8[>..] = [];
-    if !read_stdin(guest, 1048577) || guest.len > 1048576 { exit(2); }
-    let module_id = wasm_compile(guest, err);
-    if module_id.index < 0 || !wasm_check_worker(module_id, err) { write_stderr(err); exit(2); }
+    let argv = args();
+    var live = Deployment {};
+    live.control = argv.len == 2 && argv[1] == "--control";
+    if !live.control {
+        var err: u8[>..] = [];
+        if argv.len != 1 || !read_stdin(live.guest, 1048577) || live.guest.len > 1048576 { exit(2); }
+        live.module_id = wasm_compile(live.guest, err);
+        if live.module_id.index < 0 || !wasm_check_worker(live.module_id, err) { write_stderr(err); exit(2); }
+    }
     let stop = linux::shutdown_fd();
     if stop < 0 { exit(1); }
     let listener = tcp::listen("127.0.0.1:0");
@@ -157,7 +195,7 @@ fn main() {
     var line: u8[>..] = [];
     format(line, tcp::local_port(listener), "\n");
     write_stdout(line);
-    let ok = serve(listener, stop, module_id);
+    let ok = serve(listener, stop, live);
     tcp::close(listener);
     if linux::close(stop) < 0 || !ok { exit(1); }
 }

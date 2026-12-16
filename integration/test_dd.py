@@ -77,13 +77,69 @@ def invoke(port, body, chunked=False):
         conn.close()
 
 
+
+@contextlib.contextmanager
+def controlled():
+    with contextlib.ExitStack() as stack:
+        owner, child = socket.socketpair()
+        stack.enter_context(owner)
+        stack.enter_context(child)
+        owner.settimeout(5)
+        child.setblocking(False)
+        with subprocess.Popen([HOST, "--", "--control"], stdin=child, stdout=subprocess.PIPE) as p:
+            child.close()
+            try:
+                if not select.select([p.stdout], [], [], 5)[0]:
+                    raise TimeoutError("no port")
+                port = int(p.stdout.readline())
+                yield p, port, owner
+                owner.close()
+                if p.wait(timeout=3) != 0:
+                    raise AssertionError("unclean control shutdown")
+            finally:
+                if p.poll() is None:
+                    p.kill()
+
+
+def package(guest, name="Example"):
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "worker.wasm").write_bytes(guest)
+        return subprocess.check_output([OUT / "dd_package.elf", "--allow-files", ".", "--",
+                                        "package-deploy", name, "worker.wasm", "--public",
+                                        "--temporary"], cwd=d, timeout=5)
+
+
+def request_for(body):
+    return (b"POST /v1/deploy HTTP/1.1\r\nHost: control\r\nContent-Length: %d\r\n\r\n" % len(body)) + body
+
+
+def ack(control, status=200):
+    with http.client.HTTPResponse(control) as response:
+        response.begin()
+        if response.status != status:
+            raise AssertionError((status, response.status, response.read()))
+        return json.loads(response.read())
+
+
+def public(port, host="Example.fixture.test:80", method="GET", path="/path?q=2"):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request(method, path, headers={"Host": host})
+        with conn.getresponse() as r:
+            return r.status, r.getheader("x-wasm"), r.read()
+    finally:
+        conn.close()
+
+
 class DD(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with tempfile.TemporaryDirectory() as work:
             dd = prepare(Path(work))
             entry = dd / "src/dd_host.goose"
-            subprocess.run([sys.executable, ROOT / "build.py", entry], check=True, timeout=180)
+            pack = dd / "src/dd_package.goose"
+            subprocess.run([sys.executable, ROOT / "build.py", pack, entry], check=True, timeout=180)
+            subprocess.run([sys.executable, ROOT / "tests/audit.py", pack], check=True, timeout=240)
             subprocess.run([sys.executable, ROOT / "tests/audit.py", entry], check=True, timeout=240)
             helpers = runpy.run_path(dd / "tests/e2e.py")
             cls.handle = helpers["build_pure_wasm_handle_worker"]()
@@ -98,6 +154,53 @@ class DD(unittest.TestCase):
                 return prelude + section(10, vec([leb(len(fn))+fn for fn in (alloc, body)]))
             cls.echo = worker(echo)
             cls.trap = worker(bytes.fromhex("00 00 0b"))  # unreachable
+
+    def test_package_deploy_and_serve(self):
+        package_a = package(self.fetch)
+        package_b = package(self.handle)
+        self.assertEqual(base64.b64decode(json.loads(package_a)["server_modules"][0]["content_base64"]), self.fetch)
+        with controlled() as (p, port, ctrl):
+            self.assertEqual(public(port)[0], 404)
+            ctrl.sendall(request_for(package_a))
+            self.assertEqual(ack(ctrl), dict(ok=True, worker="example", deployment_id="local-1"))
+            old = (201, "yes", b"wasm-fetch-ok")
+            self.assertEqual(public(port), old)
+            self.assertEqual(public(port, method="HEAD"), (201, "yes", b""))
+            self.assertEqual(public(port, host="other.fixture.test")[0], 404)
+            self.assertEqual(public(port, method="POST", path="/v1/deploy")[0], 404)
+            until(lambda: not children(p))
+            with socket.create_connection(("127.0.0.1", port), timeout=3) as active:
+                active.sendall(b"GET / HTTP/1.1\r\n")
+                until(lambda: children(p))
+                wire = request_for(package_b)
+                ctrl.sendall(wire[:45])
+                self.assertEqual(public(port), old)
+                ctrl.sendall(wire[45:])
+                self.assertEqual(ack(ctrl)["deployment_id"], "local-2")
+                self.assertEqual(public(port), (200, None, b"wasm-handle-ok"))
+                active.sendall(b"Host: example.fixture.test\r\n\r\n")
+                with http.client.HTTPResponse(active) as response:
+                    response.begin()
+                    self.assertEqual((response.status, response.getheader("x-wasm"), response.read()), old)
+            until(lambda: not children(p))
+
+    def test_reject_replacement(self):
+        valid = package(self.fetch)
+        missing_abi = package(b"\x00asm\x01\x00\x00\x00")
+        with controlled() as (p, port, ctrl):
+            ctrl.sendall(request_for(valid))
+            self.assertTrue(ack(ctrl)["ok"])
+            for bad in [package(self.fetch, "-bad"), package(b"not Wasm"), b"{}",
+                        json.dumps({**json.loads(valid), "unexpected": 1}).encode(),
+                        json.dumps({**json.loads(valid), "temporary": False}).encode(),
+                        json.dumps({**json.loads(valid), "config": {"public": False}}).encode(),
+                        *([missing_abi]*18)]:
+                ctrl.sendall(request_for(bad))
+                self.assertEqual(ack(ctrl, 400), {"ok": False})
+            self.assertEqual(public(port), (201, "yes", b"wasm-fetch-ok"))
+            ctrl.sendall(request_for(valid))
+            self.assertEqual(ack(ctrl)["deployment_id"], "local-2")
+            until(lambda: not children(p))
 
     def test_dd_fixtures(self):
         for guest, status, result in [(self.fetch, 201, b"wasm-fetch-ok"),
