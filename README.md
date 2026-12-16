@@ -137,7 +137,7 @@ run `python3 integration/test_sqlite.py /path/to/goose-sqlite` for both
 direct profiles of the SQLite consumer's own rollback and recovery suite.
 
 See [L13](SPEC.md#l13-processor-affinity-and-the-typed-queue-boundary)
-for the CPU affinity binding and bounded typed queues. Run
+for the CPU affinity binding and bounded typed queues. For DD lane traffic, see [L19](SPEC.md#l19-dd-scriptw-typed-queues-and-cooperative-shutdown). Run
 `python3 tests/test_threads.py` and `python3 integration/test_scheduler.py`.
 The trusted x64 adapter starts process workers with separate Wasm memories.
 Join explicitly after a stop message. Serialized packets are capped at 64 KiB.

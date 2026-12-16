@@ -528,3 +528,28 @@ to read-only maps. The live SQLite test now compares both complete 48-byte
 header copies at quiescent points. The private consumer must update its
 pin before using this extension. Do not use a bulk copy as an atomic
 snapshot while writers are active.
+
+### L19. DD Scriptw typed queues and cooperative shutdown
+
+`python3 integration/test_scheduler.py` stages the same DD pin as L10.
+In addition to L17, audit and run [lanes.goose](integration/lanes.goose)
+with DD's StorageToken, ScriptTask, ScriptResult, typed inboxes,
+script_send, script_receive, script_publish and the lane branch of
+script_shutdown. The entry supplies an echo operation and binds dd_notify
+to a Linux eventfd inherited from the parent. No Scriptw guest runs here.
+
+Use lanes 0 and 1 competing for one actual DD executor permit, plus
+synchronous lane 8. While the parent holds the permit, only the synchronous
+reply may arrive. Mutate the sender's 4 KiB builder after posting. Validate
+each payload and token, both lane IDs, no duplicate delivery, poll and
+drain coalesced signals, handle eviction and reject expired tasks before
+dispatch. Require 288 replies including 32 expired results, then wake
+parked workers with DD's stop messages. Independently match all three
+clone PIDs to successful wait4 returns and require eventfd close in a
+parent trace. Fail on a wall timeout. Both local profiles passed. L1
+cold lane builds took 3.64 s and 3.98 s with 328784 and 455760 byte ELFs.
+
+This covers queue-level cancellation at dispatch and orderly teardown.
+Live continuation suspension, native Scriptw interruption, large messages
+above L13 limits, shared descriptor ownership and long-run heap stability
+remain open. L16's native guest driver is independently tested.
