@@ -25,3 +25,4 @@ jobs:
       - run: python3 tests/audit.py
       - run: python3 tests/bench.py
       - run: python3 integration/test_dd.py
+      - run: python3 tests/test_native.py

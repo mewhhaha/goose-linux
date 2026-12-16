@@ -128,3 +128,6 @@ run `python3 integration/test_dd.py DD.test_package_deploy_and_serve DD.test_rej
 The tests build the staged DD package-deploy and host commands, provide the
 private control socket, issue real HTTP requests and reap the guest processes.
 No service or credentials are required.
+
+Run `python3 tests/test_native.py` for the [trusted native Store check](SPEC.md#l11-native-guest-images-and-interruption).
+It generates its own images. Do not run untrusted precompiled input.

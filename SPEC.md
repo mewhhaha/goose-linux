@@ -225,3 +225,31 @@ auth token, TTL scheduler, queue, application cache, assets, bindings, JS
 or Scriptw loader. Future DD storage and WAL belong to goose-sqlite.
 Outbound HTTPS belongs to goose-https. Linux still needs integration with
 the real scheduler and a decision on native Scriptw artifact loading.
+
+### L11. Native guest images and interruption
+
+Run `python3 tests/test_native.py`. This builds the pinned wtime-run entry
+via `./build.py --native-runner` in a cold audited directory with the same
+trusted x64 linker as L1. The upstream runner uses 8,388,608 virtual pages
+for its sparse memory64 address space. Allow sufficient build RAM and
+virtual address space. Only run trusted images created in a private directory
+by the verified compiler. Native images execute with full host privileges.
+
+The independent Python generator emits two small WASI Preview 1 modules.
+Compile to the native Store format, check the source digest and WTMS0003
+footer, remove the source, require default refusal and explicitly allow
+the fresh artifact. Verify proc_exit(37) and a live loop interrupted by
+an 80 ms epoch deadline. The runtime trace requires a successful executable
+mapping, its release after exit or interruption, no separate execution
+engine and no shared library opens. Require a standalone runner ELF without
+INTERP or DYNAMIC. The separate Store image is an x64 ET_DYN object with
+a dynamic table. It must have no interpreter or DT_NEEDED dependencies.
+
+This exercises the upstream native loader, independently of the L10 DD
+interpreter. It cannot load DD's Scriptw C guest ABI and does not establish
+native DD execution. The deadline test covers guest computation. A blocking
+host import can delay cooperative interruption.
+
+The traced -O0 and -O2 builds on the baseline machine took 32.6 and 36.3
+seconds respectively. The optimized runner was 27,057,931 bytes. Each image
+was 8,949 bytes. Traced interruption took 86 and 88 ms including startup.

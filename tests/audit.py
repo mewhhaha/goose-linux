@@ -24,7 +24,7 @@ def static_elf(path):
         raise SystemExit(f"missing LOAD or present INTERP/DYNAMIC segments in {path}")
 
 
-def audit(source):
+def audit(source, verify=None):
     with tempfile.TemporaryDirectory() as work:
         out = Path(work)
         for archive in (ROOT / "build").glob("*.tar.gz"):
@@ -47,7 +47,7 @@ def audit(source):
                 raise SystemExit(f"unexpected native build input: {line}")
         if seen - TOOLS or not {"goosew", "wtime-aot", "wtime-aot.elf"} <= seen:
             raise SystemExit(f"unexpected tool set {sorted(seen)}")
-        stem = Path(source).stem
+        stem = "store_runner" if source == "--native-runner" else Path(source).stem
         wasm = (out / (stem + ".wasm")).read_bytes()
         if wasm[:8] != b"\0asm\1\0\0\0":
             raise SystemExit("missing direct Wasm")
@@ -55,6 +55,8 @@ def audit(source):
         static_elf(elf)
         print(f"{stem}: traced cold build {elapsed:.3f}s, {len(wasm)} Wasm bytes, "
               f"{elf.stat().st_size} ELF bytes, tools {sorted(seen)}")
+        if verify is not None:
+            verify(elf)
 
 
 if __name__ == "__main__":
