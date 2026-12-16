@@ -540,28 +540,44 @@ snapshot while writers are active.
 
 ### L19. DD Scriptw typed queues and cooperative shutdown
 
-`python3 integration/test_scheduler.py` stages the same DD pin as L10.
-In addition to L17, audit and run [lanes.goose](integration/lanes.goose)
-with DD's StorageToken, ScriptTask, ScriptResult, typed inboxes,
-script_send, script_receive, script_publish and the lane branch of
-script_shutdown. The entry supplies an echo operation and binds dd_notify
-to a Linux eventfd inherited from the parent. No Scriptw guest runs here.
+Run `python3 integration/test_scheduler.py` in each profile. In addition
+to L17 this audits a real interpreted guest through DD's Scriptw lanes.
+[The harness](integration/scriptw.py) stages the SHA-verified L10 pin.
+Select the interpreter branches of script_prepare, dd_scriptw_submit,
+script_thread, script_execute and finish_turn. Keep DD's module cache,
+worker snapshots, typed inboxes, script_publish, script_evict and
+script_shutdown. Bind dd_notify to an inherited eventfd. Remove native
+calls and storage/continuation branches. A suspension fails the turn.
+The guest uses DD's e2e sum worker function body as dd_fetch with small
+independently generated dd_init, dd_alloc and dd_state exports. No JS
+compiler or shared native handle participates.
 
-Use lanes 0 and 1 competing for one actual DD executor permit, plus
-synchronous lane 8. While the parent holds the permit, only the synchronous
-reply may arrive. Mutate the sender's 4 KiB builder after posting. Validate
-each payload and token, both lane IDs, no duplicate delivery, poll and
-drain coalesced signals, handle eviction and reject expired tasks before
-dispatch. Require 288 replies including 32 expired results, then wake
-parked workers with DD's stop messages. Independently match all three
-clone PIDs to successful wait4 returns and require eventfd close in a
-parent trace. Fail on a wall timeout. Both local profiles passed. L1
-cold lane builds took 3.64 s and 3.98 s with 328784 and 455760 byte ELFs.
+Require 96 rounds over competing lanes 0 and 1 with one actual executor
+permit and independent synchronous lane 8. Mutate each sender buffer after
+submit. Check the guest sum of all 4096 bytes against an independent
+formula, reject crossed replies and verify module eviction. Hold the
+permit across 32 deadlines. A separate looping guest must reach the
+interpreter interrupt callback before reporting a deadline. The harness
+observes that callback with one stdout marker. An unreachable instruction
+must produce a distinct trap. Require a successful sum after each error.
+Trace clone, wait4, eventfd close and poll in the owner, including all
+three successful joins. The timeout bounds are part of the test.
 
-This covers queue-level cancellation at dispatch and orderly teardown.
-Live continuation suspension, native Scriptw interruption, large messages
-above L13 limits, shared descriptor ownership and long-run heap stability
-remain open. L16's native guest driver is independently tested.
+Independently stop the owner at a settled barrier, signal one verified
+worker via pidfd and require the idle receive to fail and the entire pool
+to disappear. Restart in a new owner with a fresh shared mapping and no
+replay. In-place replacement could inherit a lost permit or interrupted
+queue operation. Only an external supervisor restarts in this test.
+Compare per-process descriptors and resident memory after rounds 32 and
+96. Require unchanged descriptor counts, growth at most 16 MiB and at
+most 128 MiB resident per process. Both profiles passed with four fds
+each and at most 844 KiB growth in the sampled interval. Audited builds
+took 5.06 and 5.64 seconds with 4951384 and 7857976 byte static ELFs.
+
+This establishes a bounded process-worker interpreter contract on x64.
+It leaves native continuation yield/resume, genuine shared-memory threads,
+SQLite suspension, unbounded request lifetimes and DD's HTTP event loop
+open. The L16 guest driver and L21 transfer pool are separate gates.
 
 ### L20. Sustained queue ownership and lost-worker cleanup
 

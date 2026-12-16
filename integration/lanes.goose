@@ -1,37 +1,23 @@
-// Opt-in entry for the pinned DD Scriptw queue contract. The harness
-// injects DD's records, routing, publication and lane shutdown verbatim.
-import std;
-import os;
 import linux.fd;
 import linux.poll;
 import linux.wakeup;
-import runtime.executor;
-
-// DD_TYPES
+// DD_SCRIPTW
 
 var wake: i64 = -1;
 fn dd_notify() { assert(linux::notify(wake) == 0); }
 
-thread_fn echo_lane(lane: i64) {
-    loop {
-        var task = script_receive(lane);
-        if task.key == SCRIPTW_EVICT { task = script_receive(lane); }
-        if task.key <= 0 { return; }
-        assert(task.lane == lane);
-        if lane != SYNC_LANE { executor::acquire(); }
-        // Expired before dispatch. Return a cancellation result without
-        // publishing the body. Never interrupt a storage operation here.
-        if executor::expired(task.deadline) {
-            script_publish(lane,-1,0,0,task.token,"","","");
-        } else {
-            script_publish(lane,task.key,1,0,task.token,"msg",task.data,"end");
-        }
-        if lane != SYNC_LANE { executor::release(); }
-    }
+fn post(lane: i64, key: i64, seq: i64, deadline: i64) {
+    var data: u8[>..] = [];
+    data.resize(4096,(lane+65) as u8);
+    data[0] = seq as u8;
+    assert(dd_scriptw_submit(lane,key,data,0,deadline,false,StorageToken {}) == 0);
+    data[0] = 255;
 }
 
-fn shutdown() {
-    // DD_JOIN
+fn check_sum(item: const ScriptResult&, seq: i64) {
+    assert(item.op == (if item.lane == SYNC_LANE { -2 } else { 5 }));
+    assert(item.first == 4 && item.data.len == 4);
+    assert(binary::u32le(item.data,0) == 4095*(item.lane+65)+seq);
 }
 
 fn main() {
@@ -40,27 +26,19 @@ fn main() {
     executor::init(1);
     qlimit<ScriptResult>(2);
     qlimit<SyncResult>(1);
-    for lane in [0,1,8] {
-        script_threads[lane] = thread_spawn(echo_lane,lane);
-    }
+    var err: u8[>..] = [];
+    // DD_GUESTS
+    let supervised = arg_count() > 1;
     for i in 96 {
-        let key = i+1;
         executor::acquire();
         for lane in [0,1,8] {
-            if i%4 == 0 {
-                let evict = ScriptTask { lane: lane, key: SCRIPTW_EVICT, .. };
-                script_send(lane,evict);
-            }
-            var msg = ScriptTask { lane: lane, key: key, .. };
-            msg.token.version = i;
-            if lane == 1 && i%3 == 0 { msg.deadline = executor::deadline(1); }
-            msg.data.resize(4096,(lane+65) as u8);
-            script_send(lane,msg);
-            msg.data[0] = 0;
+            if i%4 == 0 { script_evict(lane); }
+            let deadline = if lane == 1 && i%3 == 0 { executor::deadline(1) } else { 0 };
+            post(lane,1,i,deadline);
         }
         let reply, got = qget<SyncResult>(2000);
-        assert(got && reply.message.lane == 8 && reply.message.op == key);
-        assert(reply.message.data.len == 4102 && reply.message.data[3] == 73);
+        assert(got && reply.message.lane == 8);
+        check_sum(reply.message,i);
         if i%3 == 0 { sleep_ms(4); }
         let _, early = qpoll<ScriptResult>();
         assert(!early);
@@ -74,19 +52,35 @@ fn main() {
                 if !ok { break; }
                 assert(item.lane == 0 || item.lane == 1);
                 let bit = 1<<item.lane;
-                assert((seen&bit) == 0 && item.transfer.version == i);
+                assert((seen&bit) == 0);
                 seen |= bit;
                 if item.lane == 1 && i%3 == 0 {
-                    assert(item.op == -1 && item.data.len == 0);
-                } else {
-                    assert(item.op == key && item.first == 3 && item.second == 4096);
-                    assert(item.data.len == 4102 && item.data[..3] == "msg" && item.data[4099..] == "end");
-                    for byte in item.data[3..4099] { assert(byte == 65+item.lane); }
-                }
+                    assert(item.op == -1 && find(item.data[..],"deadline exceeded") >= 0);
+                } else { check_sum(item,i); }
+            }
+        }
+        if supervised && (i == 31 || i == 95) {
+            write_stdout("settled\n");
+            var cmd: u8[>..] = [];
+            assert(read_line(cmd));
+            if cmd[..] == "lost" {
+                let _ = qget<ScriptResult>();
+                exit(9);
             }
         }
     }
-    shutdown();
+    for key in [2,3] {
+        post(0,key,1,executor::deadline(25));
+        let fail, ok = qget<ScriptResult>(2000);
+        assert(ok && fail.lane == 0 && fail.op == -1);
+        assert(fail.first == fail.data.len);
+        write_stdout(fail.data);
+        write_stdout("\n");
+        post(0,1,99,0);
+        let next = qget<ScriptResult>();
+        check_sum(next,99);
+    }
+    script_shutdown();
     assert(linux::close(wake) == 0);
-    write_stdout("288 replies, 32 expired, 3 joins\n");
+    write_stdout("288 replies, 32 expired, 2 recoveries, 3 joins\n");
 }

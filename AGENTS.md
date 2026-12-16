@@ -8,7 +8,7 @@ long-term interface, together with the test that permits the next step.
   wakeups and bounded teardown. Test stable read-only and writable pager handles and byte-range locks against stock SQLite.
   Verify shared-region growth, bounded copies, lifetime and barriers against a live stock WAL index.
   Restore both interpreted and native DD fetch workers from an offline SQLite backup.
-  Run DD executor deadlines in the host and test owned Scriptw queue transfers, cooperative cancellation and joins.
+  Run DD executor deadlines in the host and test actual interpreter calls, owned Scriptw queue transfers, deadline interrupts, process-pool recovery and joins.
   Test bounded startup captures independently of steady-state queue limits in the real DD HTTPS transfer pool.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep

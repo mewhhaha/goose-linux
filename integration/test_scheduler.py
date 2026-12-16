@@ -1,13 +1,19 @@
 """Exercise DD executor permits, typed lane transfers and shutdown."""
 from pathlib import Path
+import os
 import re
+import select
+import signal
 import subprocess
 import sys
 import tempfile
 
 from dd import ROOT, prepare
+from scriptw import stage
 sys.path.insert(0, str(ROOT / "tests"))
 from audit import audit
+from test_dd import children
+from test_threads import footprint
 
 
 DEADLINE = """
@@ -46,30 +52,77 @@ fn main() {
 
 
 def lanes(src):
-    """Keep DD's type keys, record ownership, branch routing and join loop."""
-    storage = (src / "scriptw/storage.goose").read_text()
-    host = (src / "scriptw/host.goose").read_text()
-    token = storage[storage.index("struct StorageToken {"):storage.index("struct StorageRow {")]
-    queues = host[host.index("const SCRIPTW_COLD"):host.index("extern fn dd_guest_interrupt")]
-    state = host[host.index("var script_owners:"):host.index("var script_keys:")]
-    state += host[host.index("var script_keys:"):].splitlines()[0] + "\n"
-    close = host[host.index("    for lane in 9 {", host.index("fn script_shutdown()")):]
-    entry = (ROOT / "integration/lanes.goose").read_text()
-    entry = entry.replace("// DD_TYPES", token + queues + state)
-    entry = entry.replace("    // DD_JOIN\n}", close.rstrip())
+    entry = stage(src, (ROOT / "integration/lanes.goose").read_text())
+    # Observe the interrupt callback separately from queue expiry.
+    marker = 'if kind == wrt::HOST_INTERRUPT {\n        if executor::expired(io.deadline) {'
+    if entry.count(marker) != 1:
+        raise AssertionError("DD interrupt callback changed")
+    entry = entry.replace(marker, marker + '\n            write_stdout("interrupted\\n");')
     path = src / "lanes.goose"
     path.write_text(entry)
     return path
 
 
+EXPECTED = (b"interrupted\nResourceLimit: Scriptw deadline exceeded\nTrap: unreachable\n"
+            b"288 replies, 32 expired, 2 recoveries, 3 joins\n")
+
+
+def supervise(elf, lost):
+    # Only the owner may manage permits. Its supervisor replaces the
+    # complete failed pool, so no orphan or stale permit can cross runs.
+    with subprocess.Popen([elf, "supervised"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+        try:
+            samples = []
+            for _ in range(2):
+                if not select.select([p.stdout], [], [], 15)[0] or p.stdout.readline() != b"settled\n":
+                    raise AssertionError("guest barrier timeout")
+                pids = sorted(map(int, children(p)))
+                if len(pids) != 3:
+                    raise AssertionError(pids)
+                if lost:
+                    pid = pids[0]
+                    fd = os.pidfd_open(pid)
+                    try:
+                        if not os.path.samefile(f"/proc/{pid}/exe", elf):
+                            raise AssertionError("unexpected guest owner")
+                        signal.pidfd_send_signal(fd, signal.SIGKILL)
+                    finally:
+                        os.close(fd)
+                    out, err = p.communicate(b"lost\n", timeout=5)
+                    if (p.returncode, out, err) != (1, b"", b"Host: host failure\n"):
+                        raise AssertionError((p.returncode, out, err))
+                    break
+                samples.append({pid: footprint(pid) for pid in [p.pid, *pids]})
+                p.stdin.write(b"continue\n")
+                p.stdin.flush()
+            else:
+                before, after = samples
+                for pid, (rss, files) in before.items():
+                    end, count = after[pid]
+                    if files != count or end-rss > 16384 or end > 131072:
+                        raise AssertionError(samples)
+                out, err = p.communicate(timeout=10)
+                if p.returncode or out != EXPECTED or err:
+                    raise AssertionError((p.returncode, out, err))
+                print("resident KiB and descriptors", samples)
+            if any(Path(f"/proc/{pid}").exists() for pid in pids):
+                raise AssertionError("worker survived teardown")
+        finally:
+            if p.poll() is None:
+                p.kill()
+
+
 def check_lanes(elf):
+    supervise(elf, lost=True)
+    supervise(elf, lost=False)
     # Independent process evidence. Track each child even if wait4 reaps
     # it before the worker handle is consumed by DD's shutdown loop.
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "parent"
         run = subprocess.run(["strace", "-qq", "-e", "clone,wait4,eventfd2,close,poll",
                               "-o", log, elf], timeout=15, capture_output=True, check=True)
-        if run.stdout != b"288 replies, 32 expired, 3 joins\n" or run.stderr:
+        if run.stdout != EXPECTED or run.stderr:
             raise AssertionError(run)
         trace = log.read_text()
         children = re.findall(r"^clone\(.*\) += (\d+)$", trace, re.M)
