@@ -2037,3 +2037,71 @@ work. Each row identifies one server for the entire composed run.
 | --- | ---: | --- |
 | -O0 | 29.247 | eb96657ae5ca1cda44f5f19f228e6daf2fe4da18073f0ec78e7bb2dc46acb8bd |
 | -O2 | 66.718 | ceb06dbd561983d00305ee3d5421fa374edd5b3c43c4807e87756b4698b7ffe2 |
+
+## L63 — loss of a live Memory writer
+
+Run the same L62 paired command with the same dependency pins in both
+profiles. The disposable DD server uses its four SQL dispatchers as
+supervisors. A Memory commit forks a private writer from its dispatcher
+**before** opening the mutable database. Each dispatcher can supervise
+at most one writer at a time. Reads retain the existing process-local
+path. No guest callback is scheduled inside a writer.
+
+This boundary avoids continuing a shared Goose queue after killing a
+process that may own its lock. Only the surviving supervisor uses the
+queues. The writer receives a copy of the admitted command and a fresh
+Linux seqpacket channel. It sends one bounded record containing the
+shard, starting floor, committed count, new floor, expected revision
+and at most 49152 payload bytes. A guard byte detects truncation.
+Wait up to five seconds for hangup, not merely readable data. Join the
+exact child before consuming any result or opening a recovery reader.
+On timeout cancel and reap. Require clean exit and matching record for
+success. Never reuse a channel or deliver a queued success after a crash.
+
+On abnormal completion, fail the original request. A fresh owner uses
+SQLite's reconcile_group on the original entity, key, serialized result
+and starting floor. Prior permits reuse. Published advances accounting
+once without acknowledging or replaying the failed callback. Other,
+unkeyed or ambiguous evidence quarantines subsequent queued shard work
+until restart. This is bounded to single commands with exact receipts.
+Group failures do not guess individual outcomes.
+
+### Required live cases
+
+In the persistent selector only, the test launcher arms one cut via a
+command-line argument. No network input selects the cut. Issue an actual
+public Memory request. Wait for the private writer and an authenticated
+replacement to reach DD's drain. Verify the descendant's executable,
+process group and unique socket, then send SIGKILL. Require actual signal
+status, removal of that PID, the original six persistent workers, an
+HTTP 500 for the lost call and a successful replacement.
+
+| Cut | Required evidence and behavior |
+| --- | --- |
+| Staged pages before publication | Prior. Serve a new key as revision one. |
+| Closed connection and queued successful receipt | Published. Discard that record, serve revision two, then fetch the first receipt on the original route. |
+| Staged unkeyed transaction | Unavailable. Two requests must fail on this shard. Require an empty stock shard, then revision one after restart. |
+
+For each case restart the same ELF, require the expected receipt, issue
+an authenticated rollback while a gzip stream is open, reset the stream
+and verify the restored route. Use the L60 stock checks on independent
+copies for every command, outbox effect, version, active ID and history.
+Run L61 descriptor and mapping checks and L62 deployed JS key, policy
+and overflow tests on this same executable in separate disposable roots.
+
+Remaining gates include loss of the queue-owning dispatcher itself,
+other shared workers, grouped and KV reconciliation in the live server,
+shared multi-writer policy, torn WAL recovery and the added per-commit
+fork cost under load. Unexpected death of a queue owner remains fatal.
+Do not infer uninterrupted multi-generation admission, callback CPU
+exactly-once execution or general crash safety from the durable effects.
+
+Both x86-64 profiles passed all three cuts, the L61 warm cycle with 20
+descriptor targets and 3272704 anonymous executable bytes, the signed
+D39 and DNS checks, the no-C audits and the independent guest probe.
+Local concurrent build times and observed SHA256 values follow.
+
+| Profile | Cold seconds | Server used for all live cases |
+| --- | ---: | --- |
+| -O0 | 26.649 | 317f1c4d117ae28a66c6759f01f7153a4296474dd0470afb08bd67d09e76fa49 |
+| -O2 | 55.015 | df380946b5425174f2a17caccd28db36c26d83b51e4871c7ffef2b3c528f45ec |

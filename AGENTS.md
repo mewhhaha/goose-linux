@@ -88,13 +88,15 @@ when connecting the SQLite project's compiled callback owner. Replace
 the staged command producer at that boundary. Keep delivery, worker-loss
 detection and teardown here, and keep recovery semantics in SQLite.
 
-Use L59–62 for authenticated warm rotation, deployed Memory and admitted
+Use L59–63 for authenticated warm rotation, deployed Memory and admitted
 JS. Preserve D39's overflow rejection and warm-key check until SQLite
 verifies overflow publication, recovery and safe rollback. Update both
 sides of that contract together. Keep the paired JS, persistence and
-stock integrity checks on one unchanged static binary. Next port worker loss detection and receipt reconciliation
-from the isolated dispatch tests to the persistent scheduler. Reject
-ambiguous writes until durable receipts or state resolve them. Coordinate
+stock integrity checks on one unchanged static binary. Keep L63's SIGKILL cuts
+and extend live evidence checking to complete command groups. Measure
+fork and recovery costs before changing the supervision boundary.
+Keep queue-owner death fatal until lock and publication recovery are
+demonstrably safe. Coordinate
 an existing-only state directory API with the SQLite owner. Keep the
 two-phase catalog and reader grants distinct and test descriptor lifetime.
 

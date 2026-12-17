@@ -271,3 +271,14 @@ relative directory primitive and retains the owner's normal attach and
 close paths. The durable provider API should accept a validated shard
 index and read/write mode for this existing-only open. Keep catalog
 creation separate. No connection or statement ID may cross a process.
+
+## L63 live writer evidence
+
+L63 calls the pinned owner's `reconcile_group` from a new read-only
+connection after joining the writer. The dispatching process retains
+the exact request and its shard floor across the commit. It validates
+the original JSON command key and result and supplies the same entity
+identity DD used to route the job. An ambiguous or missing receipt
+never authorizes a write retry. Grouped failures currently quarantine
+the shard. Extending the contract requires individual saved receipts
+for the exact admitted group, including rejected entries and replays.

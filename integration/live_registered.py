@@ -2,6 +2,8 @@
 from contextlib import closing, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from test_dd import children
+import os
+import signal
 import shutil
 import socket
 import sqlite3
@@ -56,7 +58,25 @@ def install_workers(dest, src):
     ddsql::allow_writes = false;
     if db < 0 { return -1; }
     if !init_state_shard_schema(db) {""")
-    scheduler.write_text(replace(sched,"SqlJob { db: db, token: shard,", "SqlJob { db: shard+1, token: shard,"))
+    text = replace(text,"struct SqlJob {","struct SqlJob {\n    cut: i64 = 0,")
+    sched = replace(sched,"SqlJob { db: db, token: shard,", "SqlJob { db: shard+1, token: shard,")
+    sched = replace(sched, "        if db < 0 || !qput(request) {", """        if request.memory && pending_write {
+            request.cut = loss_cut;
+            loss_cut = 0;
+        }
+        if quarantined[shard] || db < 0 || !qput(request) {""")
+    sched = replace(sched, "        if pending_commit(slot) && pending_commit(next_waiter(shard)) {",
+                    """        let pending_write = pending_commit(slot);
+        if pending_write && pending_commit(next_waiter(shard)) {""")
+    sched = replace(sched, "    let rc = if db < 0 { -1 } else { dd_db_submit",
+                    "    let rc = if quarantined[shard] || db < 0 { -1 } else { dd_db_submit")
+    sched = replace(sched, "        if db >= 0 && memo_memory_point(",
+                    "        if !quarantined[shard] && db >= 0 && memo_memory_point(")
+    sched = replace(sched, "        if ok {\n            g_storage.shard_versions[shard] = memory.floor;",
+                    """        if memory.floor < 0 { quarantined[shard] = true; }
+        if ok || memory.committed > 0 {
+            g_storage.shard_versions[shard] = memory.floor;""")
+    scheduler.write_text(sched+"\nvar quarantined: bool[STATE_SHARDS] = [false;STATE_SHARDS];\n")
     text = replace(text,"SqlJob { db: db, token: token,", "SqlJob { db: token+1, token: token,")
     text = replace(text,"""        let job = qget<SqlJob>();
         if job.db == 0 { return; }""","""        var job = qget<SqlJob>();
@@ -71,10 +91,10 @@ def install_workers(dest, src):
                    data[job.binding_len..job.key_end]) == job.token);
         }
         let commit = job.group_count > 1 || (job.memory && job.batch[pos] == 'c');
-        job.db = local_shard(job.token,job.write || commit);""")
+        job.db = if commit { -1 } else { local_shard(job.token,job.write) };""")
     text = replace(text,"        var memory = MemoryResult {};\n        if job.memory {","""        var memory = MemoryResult {};
-        if job.db <= 0 { ok = false; }
-        else if commit { ok = route_commit(job,memory,rows); }
+        if commit { ok = isolated_commit(job,memory,rows); }
+        else if job.db <= 0 { ok = false; }
         else if job.memory {""")
     text = replace(text,"""            if job.group_count > 1 { ok = apply_memory_group(job,memory,rows); }
             else { ok = db_batch(job.db, job.write, job.batch[..], rows); }""",
@@ -106,6 +126,11 @@ def install(src):
     if rotating && g_fetch.active > 0 { write_stdout("draining\\n"); flush_stdout(); }
     if !ascii_starts_with(path, "/v1/invoke/") { drain_fetches(); }
     if rotating { retire_executors(); }""")
+    text = replace(text,'        if s == "--help" || s == "-h" {', """
+        if s == "--test-stage-loss" { loss_cut = 1; }
+        else if s == "--test-receipt-loss" { loss_cut = 2; }
+        else if s == "--test-unkeyed-loss" { loss_cut = 3; }
+        else if s == "--help" || s == "-h" {""")
     text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
     server.write_text("import sqlite.sql_abi;\n"+text)
     scheduler = src/"dd_scheduler.goose"
@@ -146,7 +171,7 @@ fn retire_executors() {
 
 
 @contextmanager
-def launch(elf, root):
+def launch(elf, root, cut=0):
     public, private = free_port(), free_port()
     while public == private:
         private = free_port()
@@ -154,6 +179,8 @@ def launch(elf, root):
     args = [elf,"--allow-files",".","--","--bind-public-addr",f"127.0.0.1:{public}",
             "--bind-private-addr",f"127.0.0.1:{private}","--private-token",token,
             "--data-dir","","--public-base-domain","example.com"]
+    if cut:
+        args.append({1:"--test-stage-loss",2:"--test-receipt-loss",3:"--test-unkeyed-loss"}[cut])
     with ev.adopt_orphans(), subprocess.Popen(args,cwd=root,env={},start_new_session=True,
             stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0) as p:
         try:
@@ -192,8 +219,8 @@ def stock_memory(root, keys):
             def value(n):
                 return ('{"$dd":1,"o":[],"r":%d}' % n).encode()
             assert rows("* FROM state_floor") == [(1,count)]
-            assert rows("* FROM memory_meta") == [("w","M","73",count,1)]
-            assert rows("* FROM memory_state") == [("w","M","73","count",value(count),"v1",0,count)]
+            assert rows("* FROM memory_meta") == ([("w","M","73",count,1)] if count else [])
+            assert rows("* FROM memory_state") == ([("w","M","73","count",value(count),"v1",0,count)] if count else [])
             assert rows("* FROM memory_commands ORDER BY revision") == [
                 ("w","M","73",key,value(i),i) for i,key in enumerate(keys,1)]
             assert rows("worker,binding,entity_key,effect_id,revision,ordinal,kind,payload_blob,status,"
@@ -294,6 +321,90 @@ def route(port,version):
     print("PASS reset and subsequent gzip",version,flush=True)
 
 
+def milestone(proc, label):
+    available = select.select([proc.stdout,proc.stderr],[],[],4)[0]
+    if proc.stderr in available:
+        raise AssertionError((label,proc.stderr.read(380)))
+    assert proc.stdout in available, (label,proc.poll())
+    actual = proc.stdout.readline()
+    assert actual == label+b"\n", (label,actual)
+
+
+def writer_pid(proc,elf):
+    # Only the disposable server's four SQL dispatchers can have children.
+    direct = children(proc)
+    matches = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rsplit(")",1)[1].split()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if fields[1] not in direct:
+            continue
+        child = stat.parent
+        writer = int(child.name)
+        assert (child/"exe").samefile(elf)
+        assert os.getpgid(writer) == proc.pid
+        targets = [str(fd.readlink()) for fd in (child/"fd").iterdir()]
+        assert sum(path.startswith("socket:") for path in targets) == 1, targets
+        matches.append(writer)
+    writer, = matches
+    return writer
+
+
+def loss(elf, deployment, cut):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        first_deploy = deployment("first")
+        if cut == 3:
+            first_deploy["source"] = replace(first_deploy["source"],',{idempotencyKey:retry?"second":"first"}',"")
+        with launch(elf,root,cut) as (port,post,proc):
+            first = post("/v1/deploy",first_deploy)["deployment_id"]
+            route(port,"first")
+            original = workers(proc)
+            with ThreadPoolExecutor(2) as pool:
+                pending = pool.submit(ev.read,port,"count",500,host="w.example.com")
+                milestone(proc,b"writer paused")
+                writer = writer_pid(proc,elf)
+                activation = pool.submit(post,"/v1/deploy",deployment("second"))
+                milestone(proc,b"draining")
+                assert not (pending.done() or activation.done())
+                os.kill(writer,signal.SIGKILL)
+                milestone(proc,{1:b"prior",2:b"discarded published receipt",3:b"quarantined"}[cut])
+                assert b"Memory operation failed" in pending.result(timeout=5)
+                second = activation.result(timeout=15)["deployment_id"]
+            assert not Path("/proc",str(writer)).exists()
+            remaining = set(children(proc))
+            assert len(remaining)==6 and remaining < original
+            route(port,"second")
+            expected = b"second/2" if cut==2 else b"second/1"
+            if cut == 3:
+                for _ in range(2):
+                    assert b"Memory operation failed" in ev.read(port,"count",500,host="w.example.com")
+            else:
+                for _ in range(2):
+                    assert ev.read(port,"count",host="w.example.com") == expected
+            history = {first:first_deploy["source"],second:deployment("second")["source"]}
+            keys = ["first","second"] if cut==2 else ["second"]
+        stock(root,second,history,worker="w")
+        if cut == 3:
+            stock_memory(root,[])
+        else:
+            stock_memory(root,keys)
+        with launch(elf,root) as (port,post,proc):
+            route(port,"second")
+            assert ev.read(port,"count",host="w.example.com") == expected
+            command = dict(worker="w",deployment_id=first)
+            assert rotate(port,proc,post,"/v1/admin/rollback",command,True) == first
+            route(port,"first")
+            if cut==2:
+                # The interrupted command is read via its durable receipt.
+                assert ev.read(port,"count",host="w.example.com") == b"first/1"
+        stock(root,first,history,worker="w")
+        stock_memory(root,keys)
+        print("PASS SIGKILL, activation, shard reuse, restart and rollback",cut,flush=True)
+
+
 def run(elf,work):
     source = ev.javascript(work).decode()
     source = replace(source, 'fetch(req) {\n    if (req.url.endsWith("/bulk")) {', """fetch(req,env) {
@@ -314,6 +425,9 @@ def run(elf,work):
         return dict(name="w",source=source.replace("fallback",version),assets=[],server_modules=[],
                     config=dict(runtime="scriptw",public=True,bindings=[dict(type="memory",binding="M")]),
                     temporary=False)
+
+    for cut in (1,2,3):
+        loss(elf,deployment,cut)
 
     def replay(port):
         assert ev.read(port,"retry",host="w.example.com") == b"first/2"

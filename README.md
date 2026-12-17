@@ -215,7 +215,7 @@ paths to include first deployment, recovery and rollback.
 
 ## Registered native DD
 
-[L59–62](SPEC.md#l62--persistent-javascript-and-overflow-rejection)
+[L59–63](SPEC.md#l63--loss-of-a-live-memory-writer)
 require private histories for SQLite, codecs and HTTPS. Run on Linux
 x86-64 with Node 24.22.3 (OpenSSL 3.5.9) for the independent D39 oracle.
 
@@ -242,8 +242,9 @@ The persisted command requires a warm authenticated replacement and
 rollback, with an old gzip response draining or resetting first. It
 checks deployed Memory mutations, retries the cancelled command on the
 restored route, verifies stock shard recovery and repeats after restart.
-This covers response loss after commit. SQL worker death is still a
-separate probe.
+It also kills the actual Memory writer before and after publication
+during authenticated replacement. The persistent dispatcher survives.
+Loss of a dispatcher itself remains a separate fail-stop case.
 Rotation temporarily blocks admission. Trust and storage grants are
 fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`
