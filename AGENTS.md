@@ -88,17 +88,14 @@ when connecting the SQLite project's compiled callback owner. Replace
 the staged command producer at that boundary. Keep delivery, worker-loss
 detection and teardown here, and keep recovery semantics in SQLite.
 
-Use L57–58 for the complete private link. Keep the admission and catalog
-grants restricted to disposable tests. Next unblock rt_rollback through
-the SQLite owner, then require real activated-route rollback and cold
-recovery. Keep the strict flag until this passes. Move replacement to
-generation-owned supervisors that can drain old public requests. Retain
-the compiled callback oracle when bringing Memory into admitted routes.
-Never bypass signed admission or inherit test-only authority in service.
+Use L59–60 for authenticated warm rotation and deployed Memory. Keep
+the paired JS, persistence and stock integrity checks on one unchanged
+static binary. Next port worker loss detection and receipt reconciliation
+from the isolated dispatch tests to the persistent scheduler. Reject
+ambiguous writes until durable receipts or state resolve them. Coordinate
+an existing-only state directory API with the SQLite owner. Keep the
+two-phase catalog and reader grants distinct and test descriptor lifetime.
 
-L59 makes real rollback mandatory. Keep the quiescence checks when
-adding deployed Memory. No connection ID or inherited listener may become
-a SQL worker capability. Use the SQLite owner's page transaction and DD
-commit decoder. Longer term, lift the admission pause with supervised
-generation handoff only after the new path proves the same lease and
-old-response guarantees.
+Longer term, lift the admission pause with supervised generation handoff
+only after proving the same ownership, lease and old-response guarantees.
+Never bypass signed admission or inherit test-only authority in service.

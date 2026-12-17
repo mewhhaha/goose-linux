@@ -1,5 +1,6 @@
 """Exercise the registered native guest and check the actual DD server link."""
 import argparse
+from hashlib import sha256
 import os
 from pathlib import Path
 import subprocess
@@ -69,6 +70,7 @@ def check(args):
             (work/"socket-test").touch()
         if persist:
             import live_registered
+            (work/"persistent-test").touch()
             live_registered.install(tree)
         if callbacks:
             (work/"callback-test").touch()
@@ -94,6 +96,7 @@ def check(args):
         if not missing:
             server = stage/"native.elf"
             native_audit.static_elf(server)
+            fingerprint = sha256(server.read_bytes()).hexdigest()
             help_text = subprocess.run([server,"--","--help"],cwd=work,env={},capture_output=True,
                                        timeout=15,check=True)
             assert not help_text.stderr and help_text.stdout.startswith(b"Usage: dd_server "),help_text
@@ -104,6 +107,8 @@ def check(args):
                                cwd=work,check=True,timeout=180)
             if exercise:
                 http_registration.exercise_js(work,server)
+            assert sha256(server.read_bytes()).hexdigest() == fingerprint
+            print("Unchanged registered DD server SHA256",fingerprint,flush=True)
         if sockets or callbacks:
             import group_oracle
             group_oracle.prepare(work, checkout, owner.OWNER)

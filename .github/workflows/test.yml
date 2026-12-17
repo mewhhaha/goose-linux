@@ -114,7 +114,7 @@ jobs:
           if python3 integration/full_dd_native.py . . --https . --check-blocker >link.log 2>&1; then exit 1; fi
           grep -F 'requires a successful link' link.log
           case "$GOOSE_REQUIRE_DD_HTTPS" in
-            0) echo '::notice::L54 through L59 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
+            0) echo '::notice::L54 through L60 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
             1)
               set -- "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" --https "${GOOSE_HTTPS:?private checkout required}"
               python3 integration/full_dd_native.py "$@" --sockets

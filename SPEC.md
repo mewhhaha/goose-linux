@@ -1869,3 +1869,68 @@ traffic and a production trust broker remain outside this selector.
 Both Linux x86-64 profiles passed the combined persistence and JS command
 locally. Registered cold builds took 27.981 s at -O0 and 54.899 s at -O2.
 These are concurrent local measurements. Hosted scheduling is separate.
+
+## L60 — deployed Memory during warm replacement
+
+Use the L59 pins and rerun the README registered native commands. The
+persistent selector exercises DD's public Scriptw route with a real
+binding on `w.example.com`. Each deployment of worker w runs a compiled
+callback on M/73. It increments count, emits counter and returns the
+integer under a version-specific idempotency key. The same executable
+runs authenticated control, public requests, restart and, when paired
+with `--exercise-js`, the admitted HTTPS and WebCrypto cases. Print its
+SHA256 and check it again after the last process exits.
+
+1. Start the completion descriptor and DD's four SQL workers before
+   opening control, cache, shard or listener descriptors. The event loop
+   provisions the shard on first use. Only shard+1 travels in the DB
+   field of SqlJob. Zero still signals shutdown. The SQL worker validates
+   routing, opens a process-local owner for one operation and closes
+   it before publishing SqlDone. Only write operations get a writer.
+   The temporary SQLite registration opens the existing state directory
+   relative to its allowed parent with O_DIRECTORY and O_NOFOLLOW.
+2. Use DD's real begin/read/commit flow. Route an isolated commit through
+   the same checked envelope as a group, with a count of one. Use the
+   SQLite owner's pinned DD decoding, child page sets, floor, replay,
+   outbox and WAL publication. Keep the 49152-byte group bound. Return
+   DD's original unframed receipt for a single callback. The separate
+   `--callbacks` probe still exercises grouped interruption schedules.
+3. Complete one commit before the first backpressured gzip stream and
+   deliver all eight blocks during replacement. On restart, commit the
+   second mutation, observe gzip output and reset during rollback.
+   Require no active shard, queued SQL or Scriptw result or live old
+   executor before lane reuse. The same four SQL workers and two encoders
+   must remain, with no shard descriptors. Retry the second and then
+   first command through the restored first version, both immediately
+   and after another restart. Require version one and results 2 then 1.
+4. After each server exit, recover copies of the control, cache and
+   state/shard-12 database and WAL without shared indexes using pinned
+   stock SQLite. Check integrity, active deployment and sources plus
+   exact floor, revision, entity, state, both serialized command results
+   and pending outbox effects. A lost response cannot justify a second
+   mutation. Check all descendants are gone.
+
+This checks cancellation **after** commit. It does not demonstrate
+crash reconciliation inside the full persistent server. The 18 socket
+schedules and eight compiled callback schedules have separate entries.
+An invalidated writer is a fatal invariant here. Automatic quarantine,
+restart and reconciliation before reusing the shard remain release gates.
+The persistent selector is a disposable, single-supervisor test. Keep
+all L59 admission and trust limitations. No general KV or SQL parity
+is inferred from the one deployed entity.
+
+Local registered cold build and server SHA256 during concurrent testing
+follow. Digests identify these runs, not a promise of reproducible builds.
+
+| Profile | Seconds | Server throughout persistence and JS |
+| --- | ---: | --- |
+| -O0 | 29.141 | a5246d06b3954c6d6fc5a300b71f04197404d96f56e2f85a76e4083e6ac8f5e6 |
+| -O2 | 53.876 | 7780b9c499539b59a20101d8b61aa0b69655dd46d9c03d4bbf6d787fcd173923 |
+
+Both profiles passed the static artifact and compiler trace checks,
+persistent route sequence, JS admission suite and independent probe.
+Both passed the L59 SQLite pin's 18 socket and eight compiled callback
+schedules. Replayed the paired workflow step with optional and missing
+required inputs. Local execution used cached pinned source objects for
+the five SorinS modules. GitHub did not schedule the preceding L59
+jobs due to billing. This local result does not cover hosted execution.

@@ -259,3 +259,15 @@ L59 consumes SQLite 8fa7fe63c8d2020500cadd0c72423470145920b8 for the
 exact historical lookup above. Require the actual authenticated endpoint,
 durable active ID, preserved source records and restored public response.
 Retire the temporary rollback-failure expectation.
+
+## L60 process-local state directory
+
+The DD server supervisor provisions `state/shard-12.db`. Its worker
+must open that same existing file with no create, initialization or
+checkpoint capability. Opening a bare leaf at the preopen root produced
+HTTP 500 on the first public Memory read. The persistent test stages a
+directory selector at SQLite's open boundary, uses the existing nofollow
+relative directory primitive and retains the owner's normal attach and
+close paths. The durable provider API should accept a validated shard
+index and read/write mode for this existing-only open. Keep catalog
+creation separate. No connection or statement ID may cross a process.

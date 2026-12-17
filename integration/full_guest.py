@@ -146,6 +146,9 @@ def install(tree, src):
     for file in src.glob("*.goose"):
         target = "dd_host.goose" if file.name == "dd_server.goose" else file.name
         (dest/target).write_text(module(file.read_text()))
+    if (src.parent/"persistent-test").exists():
+        import live_registered
+        live_registered.install_workers(dest,src)
     host = root/"scriptw/host.goose"
     text = bind(host.read_text())
     text = replace(text, "    script_cache.bytes.append(bytes);", """    script_cache.bytes.append(bytes);

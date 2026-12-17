@@ -215,7 +215,7 @@ paths to include first deployment, recovery and rollback.
 
 ## Registered native DD
 
-[L59](SPEC.md#l59--warm-deployment-and-rollback)
+[L60 and L59](SPEC.md#l60--deployed-memory-during-warm-replacement)
 require three private histories. Run on Linux x86-64 from this checkout.
 
 ```sh
@@ -235,7 +235,10 @@ commands check the separate SQL dispatch and compiled callback entries.
 
 The persisted command requires a warm authenticated replacement and
 rollback, with an old gzip response draining or resetting first. It
-checks independent recovery and reopens the active route after restart.
+checks deployed Memory mutations, retries the cancelled command on the
+restored route, verifies stock shard recovery and repeats after restart.
+This covers response loss after commit. SQL worker death is still a
+separate probe.
 Rotation temporarily blocks admission. Trust and storage grants are
 fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`

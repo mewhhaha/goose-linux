@@ -19,9 +19,77 @@ from event_loop import replace
 from test_handoff import api, free_port
 
 
+def install_workers(dest, src):
+    from dd_batch_stage import groups
+    from dd_observer import definition
+    # Only the supervisor provisions a catalog. A queued shard always
+    # resolves beneath the same preopen without mkdir or symlink following.
+    owner = dest.parent/"sqlite/sql_owner.goose"
+    code = replace(owner.read_text(), "fn open(request: const u8[:]) -> i64 {",
+                   "fn open(request: const u8[:], state_dir: bool = false) -> i64 {")
+    owner.write_text(replace(code, "        if (!provision || pager_linux::prepare_catalog", """        if state_dir {
+            let fd = linux::open_at("state",pool[i].dir.handle-1,0x30000);
+            let closed = linux::close(pool[i].dir);
+            if fd < 0 { return -1; }
+            pool[i].dir.handle = fd+1;
+            if closed != 0 { let _ = linux::close(pool[i].dir); return -1; }
+        }
+        if (!provision || pager_linux::prepare_catalog"""))
+    storage = dest/"dd_storage.goose"
+    scheduler = dest/"dd_scheduler.goose"
+    sched = scheduler.read_text()
+    text = storage.read_text()
+    projected = groups(text,sched,src)
+    for name in ("commit_step","apply_staged_group","stage_nodes","group_nodes","valid_group"):
+        text += "\n"+definition(projected,"fn "+name+"(")+"\n"
+    text = replace(text,"job.group_count < 2","job.group_count < 1")
+    text = "import sqlite.sql_abi;\n"+text+"\n"+Path(__file__).with_name("live_memory.goose").read_text()
+    text = replace(text,"""    let db = dd_db_open(path[..]);
+    if db < 0 { return -1; }
+    if !init_state_shard_schema(db) {""","""    ddsql::allow_writes = true;
+    ddsql::allow_checkpoints = true;
+    ddsql::allow_storage_init = true;
+    let db = dd_db_open(path[..]);
+    ddsql::allow_storage_init = false;
+    ddsql::allow_checkpoints = false;
+    ddsql::allow_writes = false;
+    if db < 0 { return -1; }
+    if !init_state_shard_schema(db) {""")
+    scheduler.write_text(replace(sched,"SqlJob { db: db, token: shard,", "SqlJob { db: shard+1, token: shard,"))
+    text = replace(text,"SqlJob { db: db, token: token,", "SqlJob { db: token+1, token: token,")
+    text = replace(text,"""        let job = qget<SqlJob>();
+        if job.db == 0 { return; }""","""        var job = qget<SqlJob>();
+        if job.db == 0 { return; }
+        assert(job.token >= 0 && job.token < STATE_SHARDS && job.db == job.token+1);
+        let pos = job.name_len+job.key_end;
+        if job.memory {
+            assert(job.name_len > 0 && job.binding_len > 0 && job.binding_len <= job.key_end &&
+                   pos < job.batch.len && job.expected >= -1);
+            let data = job.batch[job.name_len..];
+            assert(state_shard_index(job.batch[..job.name_len],data[..job.binding_len],
+                   data[job.binding_len..job.key_end]) == job.token);
+        }
+        let commit = job.group_count > 1 || (job.memory && job.batch[pos] == 'c');
+        job.db = local_shard(job.token,job.write || commit);""")
+    text = replace(text,"        var memory = MemoryResult {};\n        if job.memory {","""        var memory = MemoryResult {};
+        if job.db <= 0 { ok = false; }
+        else if commit { ok = route_commit(job,memory,rows); }
+        else if job.memory {""")
+    text = replace(text,"""            if job.group_count > 1 { ok = apply_memory_group(job,memory,rows); }
+            else { ok = db_batch(job.db, job.write, job.batch[..], rows); }""",
+                   "            ok = db_batch(job.db, job.write, job.batch[..], rows);")
+    storage.write_text(replace(text,"        if !ok { rows.clear(); }","""        if job.db > 0 {
+            assert(ddsql::owner(job.db) >= 0);
+            dd_db_close(job.db);
+        }
+        if !ok { rows.clear(); }"""))
+
+
 def install(src):
     server = src/"dd_server.goose"
     text = replace(server.read_text(),"    if !rt_init(g_srv.data_dir[..], false, false) {", """    assert(g_srv.data_dir.len == 0 && g_srv.private_token.len > 0);
+    let _events = tcp::completion_fd();
+    start_sql_workers();
     ddsql::allow_writes = true;
     ddsql::allow_checkpoints = true;
     ddsql::allow_control_init = true;
@@ -49,6 +117,9 @@ fn retire_executors() {
         assert(g_fetch.jobs[slot].state == FETCH_FREE);
         g_fetch.idle_since[slot] = 0;
     }
+    for busy in g_fetch.busy { assert(!busy); }
+    let _,sql_pending = qpoll<SqlDone>();
+    assert(!sql_pending);
     join_script_executors();
     let _,pending = qpoll<ScriptResult>();
     assert(!pending);
@@ -103,6 +174,33 @@ def launch(elf, root):
         assert not count
 
 
+def stock_memory(root, keys):
+    # Read a copy without the original shared index. Stock owns recovery.
+    with tempfile.TemporaryDirectory() as tmp:
+        src = root/"state/shard-12.db"
+        dest = Path(tmp)/src.name
+        shutil.copyfile(src,dest)
+        wal = src.with_name(src.name+"-wal")
+        if wal.exists():
+            shutil.copyfile(wal,Path(tmp)/wal.name)
+        with closing(sqlite3.connect(dest)) as db:
+            def rows(query):
+                return db.execute("SELECT "+query).fetchall()
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            count = len(keys)
+            def value(n):
+                return ('{"$dd":1,"o":[],"r":%d}' % n).encode()
+            assert rows("* FROM state_floor") == [(1,count)]
+            assert rows("* FROM memory_meta") == [("w","M","73",count,1)]
+            assert rows("* FROM memory_state") == [("w","M","73","count",value(count),"v1",0,count)]
+            assert rows("* FROM memory_commands ORDER BY revision") == [
+                ("w","M","73",key,value(i),i) for i,key in enumerate(keys,1)]
+            assert rows("worker,binding,entity_key,effect_id,revision,ordinal,kind,payload_blob,status,"
+                        "attempt_count FROM memory_outbox ORDER BY revision") == [
+                ("w","M","73",str(i)+":0",i,0,"counter",value(i),"pending",0)
+                for i in range(1,count+1)]
+
+
 def stock(root,active,history):
     # Discard the shared index. Prove that an independent first owner
     # recovers the intended rows without touching the next server's files.
@@ -117,7 +215,7 @@ def stock(root,active,history):
             with closing(sqlite3.connect(dst)) as db:
                 assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                 if basename == "control.db":
-                    assert db.execute("SELECT worker_name,deployment_id FROM active_deployments").fetchall() == [("fixture",active)]
+                    assert db.execute("SELECT worker_name,deployment_id FROM active_deployments").fetchall() == [("w",active)]
                     assert dict(db.execute("SELECT deployment_id,source FROM deployments")) == history
                 else:
                     assert db.execute("SELECT count(*) FROM cache_entries").fetchone() == (0,)
@@ -125,7 +223,7 @@ def stock(root,active,history):
 
 def workers(proc):
     ids = set(children(proc))
-    assert len(ids) == 3, ids  # One native core, two persistent encoders.
+    assert len(ids) == 7, ids  # One core, four SQL workers, two encoders.
     for pid in ids:
         files = Path("/proc")/pid/"fd"
         assert not any(str(f.readlink()).startswith("socket:") for f in files.iterdir()),pid
@@ -135,7 +233,7 @@ def workers(proc):
 def rotate(port,proc,post,path,command,cancel):
     before = workers(proc)
     with ThreadPoolExecutor(1) as pool, ev.request(
-            port,"bulk",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
+            port,"mutate",host="w.example.com",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
         assert reply.chunked and reply.getheader("Content-Encoding") == "gzip"
         decoder = zlib.decompressobj(31)
         prefix = decoder.decompress(reply.read(128))
@@ -149,19 +247,22 @@ def rotate(port,proc,post,path,command,cancel):
             assert prefix + decoder.decompress(reply.read()) == ev.BLOCK*8
             assert decoder.eof and not (decoder.unused_data or decoder.unconsumed_tail)
     response = result.result(timeout=12)
-    encoders = set(children(proc))
-    assert len(encoders)==2 and encoders < before, (before,encoders)
+    remaining = set(children(proc))
+    assert len(remaining)==6 and remaining < before, (before,remaining)
+    for pid in remaining:
+        for f in (Path("/proc")/pid/"fd").iterdir():
+            assert "shard-" not in str(f.readlink()), (pid,f)
     return response["deployment_id"]
 
 
 def route(port,version):
-    assert ev.read(port,"ok") == version.encode()
-    with ev.request(port,"bulk",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
+    assert ev.read(port,"ok",host="w.example.com") == version.encode()
+    with ev.request(port,"bulk",host="w.example.com",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
         assert reply.chunked and reply.getheader("Content-Encoding") == "gzip"
         assert reply.read(3) == b"\x1f\x8b\x08"
         sock.setsockopt(socket.SOL_SOCKET,socket.SO_LINGER,struct.pack("ii",1,0))
-    assert ev.read(port,"ok") == version.encode()
-    with ev.request(port,"bulk",encoding="gzip",body=ev.BLOCK) as sock, ev.response(sock) as reply:
+    assert ev.read(port,"ok",host="w.example.com") == version.encode()
+    with ev.request(port,"bulk",host="w.example.com",encoding="gzip",body=ev.BLOCK) as sock, ev.response(sock) as reply:
         assert reply.chunked and reply.getheader("Content-Encoding") == "gzip"
         decoder = zlib.decompressobj(31)
         assert decoder.decompress(reply.read()) == ev.BLOCK*8
@@ -171,9 +272,28 @@ def route(port,version):
 
 def run(elf,work):
     source = ev.javascript(work).decode()
+    source = replace(source, 'fetch(req) {\n    if (req.url.endsWith("/bulk")) {', """fetch(req,env) {
+    const mutate=req.url.endsWith("/mutate");
+    const retry=req.url.endsWith("/retry");
+    if (mutate || retry || req.url.endsWith("/count")) {
+      const r=await env.M.get("73").atomic(tx=>{
+        const n=(tx.get("count")||0)+1;
+        tx.put("count",n);
+        tx.emit("counter",n);
+        return n;
+      },{idempotencyKey:retry?"second":"fallback"});
+      if (!mutate) return new Response("fallback/"+String(r));
+    }
+    if (mutate || req.url.endsWith("/bulk")) {""")
+
     def deployment(version):
-        return dict(name="fixture",source=source.replace("fallback",version),assets=[],server_modules=[],
-                    config=dict(runtime="scriptw",public=True,bindings=[]),temporary=False)
+        return dict(name="w",source=source.replace("fallback",version),assets=[],server_modules=[],
+                    config=dict(runtime="scriptw",public=True,bindings=[dict(type="memory",binding="M")]),
+                    temporary=False)
+
+    def replay(port):
+        assert ev.read(port,"retry",host="w.example.com") == b"first/2"
+        assert ev.read(port,"count",host="w.example.com") == b"first/1"
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -185,16 +305,22 @@ def run(elf,work):
             route(port,"second")
         history = {first:deployment("first")["source"],second:deployment("second")["source"]}
         stock(root,second,history)
+        stock_memory(root,["first"])
         with launch(elf,root) as (port,post,proc):
             route(port,"second")
-            command = dict(worker="fixture",deployment_id=first)
+            command = dict(worker="w",deployment_id=first)
             assert rotate(port,proc,post,"/v1/admin/rollback",command,True)==first
             route(port,"first")
+            replay(port)
         stock(root,first,history)
+        stock_memory(root,["first","second"])
         with launch(elf,root) as (port,_,proc):
             route(port,"first")
             workers(proc)
+            replay(port)
         stock(root,first,history)
+        stock_memory(root,["first","second"])
+        print("PASS deployed Memory, lost response, both receipts and stock shard recovery",flush=True)
         print("PASS authenticated warm deployment, drain, rollback, reset, restart and stock reopen",flush=True)
 
 
