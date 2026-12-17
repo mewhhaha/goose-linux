@@ -66,3 +66,7 @@ Memory through compiled callbacks and preserve cancellation across
 disconnect. Extend to concurrent shard owners only with exact reply
 demultiplexing. Coordinate registry changes with goose-sqlite. Follow
 HTTPS D27 for managed transport. Keep WebCrypto independently gated.
+
+Carry L53's cancellation-before-commit test into real scheduler work.
+Distinguish a safely retired lease from an uncertain durable commit.
+Require independent reopen evidence before resolving the latter.

@@ -1610,3 +1610,26 @@ staged registry layout. No queue or startup cap changes.
   scheduler still needs a per-shard, multi-request dispatcher, response
   demultiplexing, cancellation on connection loss and crash reconciliation.
   L51's 11 unresolved imports remain. No full server ELF was emitted.
+
+## L53 — interrupt a compiled DD Memory callback
+
+Both direct profiles passed this extension to the L51 probe with the
+same package pins. Compile two additional native Scriptw modules with
+the real Memory binding bit and DD's structured value runtime.
+
+1. On lane zero call atomic, get count at version 42, queue a put of
+   count + 1 and suspend at the commit operation. Parse the actual
+   guest bytes independently in Python. Require a single v1 put of 43,
+   empty actions, empty outbox and no idempotency key or result.
+2. Expire the request before dispatching the commit. Retire the
+   optimistic update using DD's abort command and require an exact
+   Scriptw deadline failure. Do not fabricate a commit response.
+3. Reuse the same lane for a second guest's read of the same entity.
+   Require the ordered SCRIPTW_RELEASE_READ, release its owner pin
+   and parse a 200 response containing 42. Check the original count,
+   version and second row through stock SQLite after shutdown.
+
+This proves callback cancellation before SQL commit in the registered
+probe. The harness supplies dispatch and the deadline. Full DD socket
+disconnect, committed writes and lost post-sync acknowledgements still
+need scheduler and SQLite integration. Keep the 11-import gate closed.

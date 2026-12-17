@@ -222,3 +222,5 @@ imports before producing a server ELF.
 [L52](SPEC.md#l52--stamped-sql-batches-and-memory-cancellation)
 tests read-only batched KV dispatch and Memory lease cancellation
 inside a separate storage process with the same command.
+[L53](SPEC.md#l53--interrupt-a-compiled-dd-memory-callback) drives the
+same storage owner from a compiled atomic callback and a second reader.

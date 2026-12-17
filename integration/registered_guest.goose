@@ -36,6 +36,10 @@ fn main() {
     var bindings: u8[>..] = [0];
     put_bytes_u32(bindings,"KV");
     prepare(3,"export default {async fetch(req,env) {return new Response(await env.KV.get('hello'));}}",bindings);
+    var memory: u8[>..] = [1];
+    put_bytes_u32(memory,"M");
+    prepare(4,"export default {async fetch(req,env){const n=await env.M.get('entity2').atomic(tx=>{const v=tx.get('count'); tx.put('count',v+1); return v;}); return new Response(String(n));}}",memory);
+    prepare(5,"export default {async fetch(req,env){return new Response(String(await env.M.get('entity2').read(tx=>tx.get('count'))));}}",memory);
     var request = HttpRequest {};
     var wire: u8[>..] = [];
     assert(scriptw_request(request,"GET","https://fixture.example.com/",wire));
@@ -56,7 +60,7 @@ fn main() {
     }
     var err: u8[>..] = [];
     lookup(fd,wire);
-    assert(!scriptw_compile(4,source,"",err) && err[..] == "new module requires a new generation");
+    assert(!scriptw_compile(6,source,"",err) && err[..] == "new module requires a new generation");
     assert(core_threads[0] >= 0 && script_owners[0] == 0 && script_owners[1] == 0);
     script_shutdown();
     for slot in guests { assert(slot.id == 0); }

@@ -18,6 +18,7 @@ fn lookup(fd: i64, request: const u8[:]) {
     let pid = thread_spawn(shard_owner,0);
     assert(pid >= 0);
     exercise_memory(fd);
+    memory_callbacks(fd,request);
     var stale: i64 = 0;
     var version: i64 = -1;
     for i in 3 {
@@ -75,4 +76,49 @@ fn lookup(fd: i64, request: const u8[:]) {
     let empty = SqlJob { db: 0, token: 0, write: false, batch: [], .. };
     assert(qput(Dispatch { Ticket {0,0,0,0},true,copy(empty) }));
     thread_wait(pid);
+}
+
+// Hold the actual atomic mutation at its commit suspension. Its deadline
+// must retire the entity before another guest can read the same key.
+fn memory_callbacks(fd: i64, request: const u8[:]) {
+    var stale: i64 = 0;
+    for i in 2 {
+        let deadline = executor::deadline(if i == 0 { 1000 } else { 10000 });
+        let ticket = Ticket {3,0,i+1,i+1};
+        assert(dd_scriptw_submit(0,4+i,request,0,deadline,true,StorageToken {}) == 0);
+        let point = next_result(fd);
+        assert(point.op == 4 && point.first == 1 && point.second == 7);
+        assert(point.data[..8] == "Mentity2");
+        let cmd = point.data[8..];
+        if i == 0 { assert(cmd == "ucount"); }
+        else { assert(cmd == "pcount"); }
+        memory_request(ticket,cmd);
+        let snapshot = receive_storage(fd,ticket,stale);
+        assert(snapshot.result.token == 0 && snapshot.result.memory.expected == 42);
+        let token = StorageToken { expected: if i == 0 { -1 } else { snapshot.result.memory.expected }, .. };
+        assert(dd_scriptw_submit(0,0,snapshot.result.data,0,deadline,true,token) == 0);
+        let follow = next_result(fd);
+        if i == 0 {
+            assert(follow.op == 4 && follow.first == 1 && follow.second == 7 && follow.data[..9] == "Mentity2c");
+            write_stdout(follow.data[9..]);
+            write_stdout("\n");
+            while !executor::expired(deadline) { sleep_ms(5); }
+        } else { assert(follow.op == SCRIPTW_RELEASE_READ); }
+        memory_request(ticket,"a");
+        let release = receive_storage(fd,ticket,stale,true);
+        assert(release.result.token == 0 && release.result.memory.expected == -1 && stale == 0);
+        if i == 0 {
+            assert(dd_scriptw_submit(0,0,"",-3,deadline,true,StorageToken {}) == 0);
+            let expired = next_result(fd);
+            assert(expired.op == -1 && expired.data[..expired.first] == "ResourceLimit: Scriptw deadline exceeded");
+        } else {
+            let reply = next_result(fd);
+            assert(reply.op == -2 || reply.op == 5);
+            var body: u8[>..] = [];
+            var headers: u8[>..] = [];
+            var status: i64 = 0;
+            assert(scriptw_response(reply.data[..reply.first],status,headers,body,false));
+            assert(status == 200 && body[..] == "42");
+        }
+    }
 }
