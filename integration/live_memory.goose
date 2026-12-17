@@ -56,9 +56,9 @@ fn local_shard(shard: i64, writer: bool) -> i64 {
     return db;
 }
 
-// Keep the mutable SQL connection out of the process-wide Goose queues.
+// Each SQL dispatcher is the sole consumer of a private kernel inbox.
 // A writer may die while holding SQLite locks or after sending a receipt.
-// Its dispatcher owns the immutable request, the channel and the join.
+// Its supervisor owns the immutable request, the channel and the join.
 import linux.worker;
 import linux.poll;
 import linux.tcp;
@@ -73,26 +73,6 @@ fn stop_writer(channel: i64) {
     flush_stdout();
     let _ = linux::wait_one(channel,linux::READ,5000);
     exit(1);
-}
-
-fn write_receipt(channel: i64, job: SqlJob&) {
-    job.db = local_shard(job.token,true);
-    if job.db <= 0 { exit(1); }
-    var memory = MemoryResult {};
-    var rows: u8[>..] = [];
-    let done = route_commit(channel,job,memory,rows);
-    if ddsql::owner(job.db) < 0 { exit(1); }
-    dd_db_close(job.db);
-    var packet: u8[>..] = [];
-    put_i64_le(packet,job.token);
-    put_i64_le(packet,job.floor);
-    put_i64_le(packet,if done { memory.committed } else { -1 });
-    put_i64_le(packet,memory.floor);
-    put_i64_le(packet,memory.expected);
-    if done { packet.append(rows[..]); }
-    if linux::write(channel,packet[..]) != packet.len { exit(1); }
-    if job.cut == 2 || job.cut == 5 { stop_writer(channel); }
-    exit(0);
 }
 
 // Store decoded JSON bytes while building all evidence views. JSON escapes
@@ -162,31 +142,14 @@ fn saved_receipt(job: const SqlJob&) -> ddsql::Evidence {
     return evidence;
 }
 
-fn isolated_commit(job: SqlJob&, result: MemoryResult&, rows: u8[>..]&) -> bool {
-    let pid, channel = linux::fork_worker();
-    if pid < 0 { return false; }
-    if pid == 0 { write_receipt(channel,job); exit(1); }
-    // POLLHUP survives a queued final record. Data alone cannot release
-    // the shard. Reap the exact pid before opening any recovery reader.
-    let events = linux::wait_one(channel,0,5000);
-    var status = -1;
-    if events > 0 && (events & linux::HUP) != 0 {
-        status = linux::join(pid);
-        assert(status >= 0);
-    } else { assert(linux::cancel(pid) == 0); }
-    var packet: u8[>..] = [];
-    packet.resize(49193,0);
-    let n = linux::read(channel,packet[..]);
-    assert(linux::close(channel) == 0);
-    if status == 0 && n >= 40 && n < packet.len && get_i64_le(packet,0) == job.token
-        && get_i64_le(packet,8) == job.floor {
-        let committed = get_i64_le(packet,16);
-        if committed == -1 { return false; }
-        assert(committed >= 0 && committed <= max(1,job.group_count));
-        result = MemoryResult { get_i64_le(packet,32),get_i64_le(packet,24),committed };
-        rows.append(packet[40..n]);
-        return true;
+fn recover_sql(job: const SqlJob&, status: i64, packet: const u8[:], result: MemoryResult&) {
+    // A lost read is safe to fail. Ambiguous KV writes lack a receipt.
+    if job.group_count == 0 && !job.memory {
+        if job.write { result.floor = -1; }
+        return;
     }
+    if job.memory && job.batch[job.name_len+job.key_end] != 'c' { return; }
+    let n = packet.len;
     // Never acknowledge an uncertain write. Publish only a separately
     // proven version floor. Quarantine everything that lacks exact proof.
     let evidence = saved_receipt(job);
@@ -203,10 +166,9 @@ fn isolated_commit(job: SqlJob&, result: MemoryResult&, rows: u8[>..]&) -> bool 
             assert(n <= 0 && evidence == ddsql::Evidence.Unavailable);
             write_stdout("quarantined\n");
         } else {
-            assert(n >= 40 && get_i64_le(packet,16) == max(1,job.group_count) && evidence == ddsql::Evidence.Published);
+            assert(n >= 40 && get_i64_le(packet,32) == max(1,job.group_count) && evidence == ddsql::Evidence.Published);
             write_stdout("discarded published receipt\n");
         }
         flush_stdout();
     }
-    return false;
 }

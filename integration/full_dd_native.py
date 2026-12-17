@@ -74,6 +74,7 @@ def check(args):
             live_registered.install(tree)
             if exercise:
                 http_registration.wire_store(work,tree)
+            live_registered.watch_sql(tree)
         if callbacks:
             (work/"callback-test").touch()
         trace = work/"compile.trace"

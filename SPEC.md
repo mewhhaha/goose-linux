@@ -2162,3 +2162,50 @@ active deployment after shutdown. After restart, client requests with
 the original keys must produce one effect per entity in total. Both
 profiles passed these cases. This tests durable effects. A response
 lost after commit still cannot be reported as delivered.
+
+## L66 — replace a queue-owning SQL dispatcher
+
+Run the L64 paired command. Keep DD's waiters, batch selection, guest
+callbacks, SQL worker body and finish logic in the staged persistent
+server. Replace only the SQL queue transport and process ownership of
+L63. A shared queue lock cannot be safely reclaimed after an arbitrary
+process exit. Keep the four lanes independent instead.
+
+* Start four supervisors before opening databases or listeners. Each
+  owns one persistent dispatcher and retains one exact intent. The main
+  and drain loops poll the four return sockets alongside DD's normal
+  readiness sources. Leave pending requests with DD when full.
+* Use private Linux SOCK_SEQPACKET channels with one credit per lane.
+  Limit records to 65536 bytes including an 88-byte job header or 40-byte
+  reply header. Read one guard byte beyond the cap. Check the monotonically
+  increasing lane serial and shard. Require a distinct eight-byte release
+  record for that serial. Discard incomplete and unsealed results.
+* Reap before reconciliation or replacement. Allow five seconds each
+  for child readiness, reply and release. Open a new channel, require
+  a ready acknowledgement and never replay the original job. Apply
+  L65 receipt rules on a fresh reader. Quarantine unprovable writes.
+* Run L63 and L65 at the same cuts with the actual dispatcher as writer.
+  Require an unrelated route to answer and an existing gzip stream to
+  finish while grouped clients receive errors. Verify the changed child
+  PID, stock SQLite copies, restart behavior and absence of duplicate
+  durable effects. Separately terminate each idle dispatcher twice.
+  Require eight reaps, unchanged sibling and supervisor PIDs, a successful
+  keyed request after each, stable server handles and anonymous executable
+  extents, and clean joins with no surviving descendants.
+
+This is x86-64 Linux staged DD. The readiness and cut hooks exercise
+disposable processes only. The outer supervisors, script and encoder
+queues remain fail-stop. Live KV uncertainty, concurrent multi-writer
+recovery and service continuity through a full host crash are unverified.
+The admission pause during rotation and the L64 storage limits remain.
+
+Both profiles passed the L64 paired entry including the stock copies,
+signed 5610-byte activation, 12289-byte rejection, restart and rollback.
+Six more warm rollbacks held the supervisor at 24 descriptor targets
+and 3272704 anonymous executable bytes in each profile. The compiler
+traces and ELF audits passed. Cold times are concurrent local observations.
+
+| Profile | Cold seconds | Server SHA256 used across live cases |
+| --- | ---: | --- |
+| -O0 | 26.614 | 3dd2e56be0ed74cf127d91b977897d5738b11eaa36a4d553b9f5393124f86462 |
+| -O2 | 52.604 | ecf2cd5d348b8487fee95d3d74a5007f333200d3ff6149a8ec9f4f8236f91579 |

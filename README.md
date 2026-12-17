@@ -242,9 +242,11 @@ The persisted command requires a warm authenticated replacement and
 rollback, with an old gzip response draining or resetting first. It
 checks deployed Memory mutations, retries the cancelled command on the
 restored route, verifies stock shard recovery and repeats after restart.
-It also kills the actual Memory writer before and after publication
-during authenticated replacement. The persistent dispatcher survives.
-Loss of a dispatcher itself remains a separate fail-stop case.
+It terminates the queue-owning SQL dispatcher before and after publication
+during authenticated replacement and grouped callbacks. A dedicated
+supervisor replaces that dispatcher without replay. The gate also exercises
+eight idle replacements and checks continued service on other connections.
+Loss of the outer supervisor or another shared queue owner is still fatal.
 Rotation temporarily blocks admission. Trust and storage grants are
 fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`

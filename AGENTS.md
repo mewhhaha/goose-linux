@@ -104,8 +104,10 @@ Longer term, lift the admission pause with supervised generation handoff
 only after proving the same ownership, lease and old-response guarantees.
 Never bypass signed admission or inherit test-only authority in service.
 
-Preserve L65's grouped loss checks. Next isolate queue-owning dispatchers
-from the shared Goose queue locks. Keep a supervisor-owned intent until
-a generation has terminated or a validated record has been accepted.
-Use the same endpoint, ownership and recovery tests for any future
-shared-thread backend. Never repair an abandoned lock by clearing it.
+Preserve L66’s four independent SQL inboxes and one credit per lane.
+Exercise grouped recovery, idle replacement, drain and socket ownership
+after every transport change. Next prove live ambiguous KV and four-lane
+saturation semantics before expanding authority. Keep recovery evidence
+independent of provisional reply bytes. Prove outer supervisor loss and
+the same ownership contract for each remaining queue before broadening
+reliability claims. Never repair an abandoned lock by clearing it.

@@ -287,3 +287,21 @@ L64 uses [SQLite's existing shard API and overflow handoff](https://github.com/m
 State opens pass the full state/shard-NN.db path under the matching
 executor_shard grant. Only the supervisor provisions a new catalog.
 The earlier SQL owner source rewrite is removed.
+
+## L66 persistent SQL lane ownership
+
+In the registered persistent test, a lane supervisor owns the exact
+dispatched job and version floor until the child seals the result or
+is reaped. The child consumes its own kernel queue and executes DD's
+batch. It opens and closes each local owner in that process. Neither
+the DD event loop nor any sibling ever receives its connection.
+A fresh dispatcher inherits no live SQLite slots from its supervisor.
+
+After loss use the same L64 pin and a new existing-only reader. L65
+supersedes the original grouped quarantine policy for provable groups.
+Supply ordered worker, binding, entity, idempotency key and serialized
+result bytes for every admitted command. Only Prior permits reuse at
+the old floor. Only Published permits advancing by the full group.
+Fail the affected requests even then. Partial or unavailable evidence
+quarantines that shard. This protocol does not resolve ambiguous KV
+writes or distributed writers.

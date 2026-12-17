@@ -32,6 +32,9 @@ def install_workers(dest, src):
     sched = scheduler.read_text()
     text = storage.read_text()
     projected = groups(text,sched,src)
+    # Give every dispatch process an independent queue namespace. Keep
+    # DD's actual job selection and SQL execution in the staged worker.
+    text = text[:text.index("var db_threads:")] + definition(text,"fn dd_db_submit(") + "\n"
     for name in ("commit_step","apply_staged_group","stage_nodes","group_nodes","valid_group"):
         text += "\n"+definition(projected,"fn "+name+"(")+"\n"
     text = "import sqlite.sql_abi;\n"+text+"\n"+Path(__file__).with_name("live_memory.goose").read_text()
@@ -84,15 +87,26 @@ const FETCH_GROUP_HOLD""")
                     "    let rc = if quarantined[shard] || db < 0 { -1 } else { dd_db_submit")
     sched = replace(sched, "        if db >= 0 && memo_memory_point(",
                     "        if !quarantined[shard] && db >= 0 && memo_memory_point(")
+    sched = replace(sched, "    if g_fetch.jobs[first].op == 4 {",
+                    """    if memory.floor < 0 { quarantined[shard] = true; }
+    if g_fetch.jobs[first].op == 4 {""")
     sched = replace(sched, "        if ok {\n            g_storage.shard_versions[shard] = memory.floor;",
-                    """        if memory.floor < 0 { quarantined[shard] = true; }
-        if ok || memory.committed > 0 {
+                    """        if ok || memory.committed > 0 {
             g_storage.shard_versions[shard] = memory.floor;""")
+    sched = replace(sched, "fn start_batch(shard: i64) -> bool {",
+                    "fn start_batch(shard: i64) -> bool {\n    if available_sql() < 0 { return true; }")
+    sched = replace(sched, "!qput(request)", "!submit_sql(request)")
+    sched = replace(sched,"tcp::wait(poll, fetch_wait_ms(250))","wait_sql(poll, fetch_wait_ms(250))")
     scheduler.write_text(sched+"\nvar quarantined: bool[STATE_SHARDS] = [false;STATE_SHARDS];\n")
+    text = replace(text,"thread_fn sql_worker() {","fn sql_worker(channel: i64) {")
+    text = replace(text,"return if qput(SqlJob", "let item = SqlJob")
+    text = replace(text,"batch: copy(owned), .. }) { 0 }","batch: copy(owned), .. };\n    return if submit_sql(item) { 0 }")
     text = replace(text,"SqlJob { db: db, token: token,", "SqlJob { db: token+1, token: token,")
     text = replace(text,"""        let job = qget<SqlJob>();
-        if job.db == 0 { return; }""","""        var job = qget<SqlJob>();
-        if job.db == 0 { return; }
+        if job.db == 0 { return; }""","""        var record: u8[>..] = [];
+        if !get_packet(channel,record,-1) || record[..] == "x" { return; }
+        let serial = get_i64_le(record,0);
+        var job = decode_record(record[..]);
         assert(job.token >= 0 && job.token < STATE_SHARDS && job.db == job.token+1);
         let pos = job.name_len+job.key_end;
         if job.memory {
@@ -103,19 +117,33 @@ const FETCH_GROUP_HOLD""")
                    data[job.binding_len..job.key_end]) == job.token);
         }
         let commit = job.group_count > 1 || (job.memory && job.batch[pos] == 'c');
-        job.db = if commit { -1 } else { local_shard(job.token,job.write) };""")
+        job.db = local_shard(job.token,commit || job.write);""")
     text = replace(text,"        var memory = MemoryResult {};\n        if job.memory {","""        var memory = MemoryResult {};
-        if commit { ok = isolated_commit(job,memory,rows); }
-        else if job.db <= 0 { ok = false; }
+        if job.db <= 0 { ok = false; }
+        else if commit { ok = route_commit(channel,job,memory,rows); }
         else if job.memory {""")
     text = replace(text,"""            if job.group_count > 1 { ok = apply_memory_group(job,memory,rows); }
             else { ok = db_batch(job.db, job.write, job.batch[..], rows); }""",
                    "            ok = db_batch(job.db, job.write, job.batch[..], rows);")
+    text = replace(text, """        let token = if ok { job.token } else { -2 - job.token };
+        assert(qput(SqlDone { token, memory, copy(rows) }));
+        dd_notify();""","""        sql_result(record,serial,job.token,ok,memory,rows[..]);
+        assert(linux::write(channel,record[..]) == record.len);
+        if job.cut == 2 || job.cut == 5 { stop_writer(channel); }
+        assert(linux::write(channel,record[..8]) == 8);""")
+    text += "\n"+Path(__file__).with_name("sql_channels.goose").read_text()
     storage.write_text(replace(text,"        if !ok { rows.clear(); }","""        if job.db > 0 {
             assert(ddsql::owner(job.db) >= 0);
             dd_db_close(job.db);
         }
         if !ok { rows.clear(); }"""))
+
+
+def watch_sql(src):
+    # Register the channels after the optional store-generation watcher.
+    server = src/"dd_server.goose"
+    server.write_text(replace(server.read_text(), "let n = tcp::wait(poll, wait_ms);",
+                              "let n = wait_sql(poll, wait_ms);"))
 
 
 def install(src):
@@ -158,8 +186,7 @@ fn retire_executors() {
         g_fetch.idle_since[slot] = 0;
     }
     for busy in g_fetch.busy { assert(!busy); }
-    let _,sql_pending = qpoll<SqlDone>();
-    assert(!sql_pending);
+    for lane in sql_channels { assert(lane.shard < 0); }
     join_script_executors();
     let _,pending = qpoll<ScriptResult>();
     assert(!pending);
@@ -278,10 +305,14 @@ def stock(root,active,history,*,worker="fixture"):
 
 def workers(proc):
     ids = set(children(proc))
-    assert len(ids) == 7, ids  # One core, four SQL workers, two encoders.
+    assert len(ids) == 7, ids  # One core, four SQL supervisors, two encoders.
+    channels = 0
     for pid in ids:
         files = Path("/proc")/pid/"fd"
-        assert not any(str(f.readlink()).startswith("socket:") for f in files.iterdir()),pid
+        n = sum(str(f.readlink()).startswith("socket:") for f in files.iterdir())
+        assert n in (0,2), (pid,n)
+        channels += n
+    assert channels == 8,channels
     return ids
 
 
@@ -296,7 +327,7 @@ def footprint(proc):
             handles = sorted(str(f.readlink()) for f in (server/"fd").iterdir())
         except FileNotFoundError:
             handles = []
-        if sum(h.startswith("socket:") for h in handles) == 2:
+        if sum(h.startswith("socket:") for h in handles) == 6:
             break
         assert proc.poll() is None and time.monotonic() < deadline, handles
         time.sleep(.005)
@@ -358,7 +389,10 @@ def milestone(proc, label):
 
 
 def writer_pid(proc,elf):
-    # Only the disposable server's four SQL dispatchers can have children.
+    assert select.select([proc.stdout],[],[],5)[0]
+    expected = int(proc.stdout.readline())
+    milestone(proc,b"writer paused")
+    # Only the disposable server's four SQL supervisors can have children.
     direct = children(proc)
     matches = []
     for stat in Path("/proc").glob("[0-9]*/stat"):
@@ -366,7 +400,7 @@ def writer_pid(proc,elf):
             fields = stat.read_text().rsplit(")",1)[1].split()
         except (FileNotFoundError, ProcessLookupError):
             continue
-        if fields[1] not in direct:
+        if fields[1] not in direct or int(stat.parent.name) != expected:
             continue
         child = stat.parent
         writer = int(child.name)
@@ -391,7 +425,6 @@ def loss(elf, deployment, cut):
             original = workers(proc)
             with ThreadPoolExecutor(2) as pool:
                 pending = pool.submit(ev.read,port,"count",500,host="w.example.com")
-                milestone(proc,b"writer paused")
                 writer = writer_pid(proc,elf)
                 activation = pool.submit(post,"/v1/deploy",deployment("second"))
                 milestone(proc,b"draining")
@@ -433,6 +466,62 @@ def loss(elf, deployment, cut):
 
 
 
+def dispatchers(proc, elf):
+    direct = children(proc)
+    rows = {}
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = path.read_text().rsplit(")",1)[1].split()
+            if fields[1] not in direct or fields[0] == "Z":
+                continue
+            child = path.parent
+            assert (child/"exe").samefile(elf)
+            assert os.getpgid(int(child.name)) == proc.pid
+            sockets = [str(fd.readlink()) for fd in (child/"fd").iterdir()]
+            if sum(s.startswith("socket:") for s in sockets) != 1:
+                continue
+            assert fields[1] not in rows
+            rows[fields[1]] = int(child.name)
+        except (FileNotFoundError,ProcessLookupError):
+            continue
+    return rows
+
+
+def idle_replacement(elf, deployment):
+    # No in-flight SQL work or completion event can wake the supervisors.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        cmd = deployment("first")
+        with launch(elf,root) as (port,post,proc):
+            active = post("/v1/deploy",cmd)["deployment_id"]
+            route(port,"first")
+            assert ev.read(port,"count",host="w.example.com") == b"first/1"
+            ids = workers(proc)
+            stable = footprint(proc)
+            lanes = dispatchers(proc,elf)
+            assert len(lanes) == 4
+            for _ in range(2):
+                for supervisor in sorted(lanes):
+                    old = lanes[supervisor]
+                    os.kill(old,signal.SIGKILL)
+                    deadline = time.monotonic()+4
+                    while True:
+                        current = dispatchers(proc,elf)
+                        if current.keys() == lanes.keys() and current[supervisor] != old:
+                            break
+                        assert time.monotonic() < deadline, (lanes,current)
+                        time.sleep(.01)
+                    assert not Path("/proc",str(old)).exists()
+                    assert all(current[k] == v for k,v in lanes.items() if k != supervisor)
+                    lanes = current
+                    assert ev.read(port,"count",host="w.example.com") == b"first/1"
+                    assert workers(proc) == ids
+            assert footprint(proc) == stable
+        stock(root,active,{active:cmd["source"]},worker="w")
+        stock_memory(root,["first"])
+        print("PASS eight idle dispatcher replacements, stable lanes, handles and durable effect",flush=True)
+
+
 def grouped_loss(elf, deployment, cut):
     # 73 and 86 hash to shard 12 for w/M. Hold one ready callback at
     # the test barrier so both enter DD's ordinary adjacent-commit branch.
@@ -454,14 +543,18 @@ def grouped_loss(elf, deployment, cut):
                 a = pool.submit(request,port,"count",500)
                 milestone(proc,b"callback ready")
                 b = pool.submit(request,port,"retry",500)
-                milestone(proc,b"writer paused")
                 assert not a.done() and not b.done()
                 assert request(port,"ok") == b"first"
-                os.kill(writer_pid(proc,elf),signal.SIGKILL)
+                original = dispatchers(proc,elf)
+                victim = writer_pid(proc,elf)
+                assert victim in original.values()
+                os.kill(victim,signal.SIGKILL)
                 milestone(proc,b"prior" if cut==4 else b"discarded published receipt")
                 for pending in a,b:
                     assert b"Memory operation failed" in pending.result(timeout=5)
                 assert zlib.decompress(prefix+reply.read(),31) == ev.BLOCK*8
+                updated = dispatchers(proc,elf)
+                assert original.keys() == updated.keys() and set(original.values())-set(updated.values()) == {victim}
             assert request(port,"ok") == b"first"
             if cut==5:
                 assert request(port,"count") == request(port,"retry") == b"first/1"
@@ -494,6 +587,7 @@ def run(elf,work):
                     config=dict(runtime="scriptw",public=True,bindings=[dict(type="memory",binding="M")]),
                     temporary=False)
 
+    idle_replacement(elf,deployment)
     for cut in (4,5):
         grouped_loss(elf,deployment,cut)
     for cut in (1,2,3):
