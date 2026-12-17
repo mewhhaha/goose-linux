@@ -2267,3 +2267,46 @@ This does not overlap execution of two mutable DD generations. Under
 continuous traffic rotation can be rejected. Public deploy, arbitrary JS,
 WebSockets, other synchronous admin operations and guaranteed latency
 during compilation and publication are outside this check.
+
+## L69 — live KV outcome evidence
+
+Run the L64 paired entry with L67 and L68. Deploy the unmodified
+`benchmarks/worker-http/kv.js` from the verified DD archive on the public
+Scriptw route with binding STORE. Compare the seven schedules below to
+stock SQLite 3.46.1 on disposable copies. Derive the shard independently
+from the three length-prefixed byte strings. Require the exact identity,
+value, type, deletion flag, version, singleton floor and integrity. Verify
+the active deployment and history after drain. Restart the same ELF and
+require a read plus exactly one new revision for a fresh put.
+
+| Cut | Exit | Observation after failed put |
+| --- | --- | --- |
+| Queued before dispatch | Supervisor | Prior, next put uses revision two |
+| Staged before commit | Dispatcher or supervisor | Prior, next put uses revision two |
+| Queued success after close | Dispatcher or supervisor | Published, next put uses revision three |
+| First put, no prior evidence | Supervisor | Quarantine, stock sees revision one |
+| Queued success then stock changes bytes at the same revision | Supervisor | Quarantine, stock sees the intervening value |
+
+Only an exact single-key text put following a confirmed put on that same
+key at the current shard floor is eligible. Retain one prior and one
+proposed record of at most 8192 payload bytes each per shard. No extra
+read on the normal path. Never replay or acknowledge a lost operation.
+After reaping, check a fresh existing-only reader via the pinned SQLite
+owner. A published verdict advances DD's version and committed count once.
+A prior verdict keeps the old floor. Unknown evidence blocks the shard and
+disables memo hits. The stock writer is a separate negative control,
+never linked into the server.
+
+A failed KV read cannot use Scriptw's negative get status, which would
+look like a missing key. Evict its suspended lane and require an HTTP
+storage error. Both reads and writes on a quarantined shard must fail
+until restart. This is conservative containment. No claim covers arbitrary
+batches, deletes, cross-key reconciliation, continuing independent writers
+or durable exactly-once delivery. The conditional recovery read is
+synchronous. Test hooks are disposable launch flags only.
+
+Both profiles passed the seven live KV schedules against e4ea4e3 in
+the same registered server as the L67 and L68 checks. Concurrent
+traced cold native builds took 27.426 s (-O0) and 64.869 s (-O2) on
+this Linux x86-64 host. Use the unchanged server SHA256 printed by the
+gate to compare fresh builds. Timings exclude SQL owner preparation.

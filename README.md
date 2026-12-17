@@ -246,6 +246,8 @@ It terminates the queue-owning SQL dispatcher before and after publication
 during authenticated replacement and grouped callbacks. A dedicated
 supervisor replaces that dispatcher without replay. The gate also exercises
 eight idle replacements and checks continued service on other connections.
+Single-key KV failures check prior or published storage before reuse.
+Unknown outcomes quarantine the shard. See L69 in SPEC.md.
 Two cold reserves cover SQL supervisor loss. Other shared queue owners
 remain fail-stop. See the L67 process and capacity limits in SPEC.md.
 Private rotation defers one control request while public Scriptw clients

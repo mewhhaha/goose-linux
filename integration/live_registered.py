@@ -90,7 +90,12 @@ const FETCH_GROUP_HOLD""")
     sched = replace(sched, "        if db >= 0 && memo_memory_point(",
                     "        if !quarantined[shard] && db >= 0 && memo_memory_point(")
     sched = replace(sched, "    if g_fetch.jobs[first].op == 4 {",
-                    """    if memory.floor < 0 { quarantined[shard] = true; }
+                    """    if memory.floor < 0 {
+        if g_fetch.jobs[first].op != 2 || !resolve_put(shard) {
+            quarantined[shard] = true;
+            g_memo.enabled = false;
+        }
+    }
     if g_fetch.jobs[first].op == 4 {""")
     sched = replace(sched, "        if ok {\n            g_storage.shard_versions[shard] = memory.floor;",
                     """        if ok || memory.committed > 0 {
@@ -99,10 +104,31 @@ const FETCH_GROUP_HOLD""")
                     "fn start_batch(shard: i64) -> bool {\n    if available_sql() < 0 { return true; }")
     sched = replace(sched, "!qput(request)", "!submit_sql(request)")
     sched = replace(sched,"tcp::wait(poll, fetch_wait_ms(250))","wait_sql(poll, fetch_wait_ms(250))")
+    sched = replace(sched,"        for i in slots { pool_slot_consume(g_pending, i, g_pending.slots[i].len); }",
+                    """        remember_put(shard,slots[0],slots.len);
+        for i in slots { pool_slot_consume(g_pending, i, g_pending.slots[i].len); }""")
+    sched = replace(sched,"            g_storage.committed_commands += count;",
+                    "            confirm_put(shard);\n            g_storage.committed_commands += count;")
+    # Scriptw interprets a negative KV get as a cache miss. Terminate
+    # the suspended fetch on storage failure before the guest can act
+    # on a fabricated missing key.
+    sched = replace(sched, "        if !job.same_read {", """        if !ok {
+            g_fetch.jobs[slot].can_memoize = false;
+            script_evict(slot);
+            complete_fetch(slot,-1,"KV storage unavailable","","");
+            continue;
+        }
+        if !job.same_read {""")
+    sched += "\nimport sqlite.sql_abi;\nimport sqlite.kv;\n"+Path(__file__).with_name("live_kv.goose").read_text()
     scheduler.write_text(sched+"\nvar quarantined: bool[STATE_SHARDS] = [false;STATE_SHARDS];\n")
     text = replace(text,"thread_fn sql_worker() {","fn sql_worker(channel: i64) {")
-    text = replace(text,"return if qput(SqlJob", "let item = SqlJob")
-    text = replace(text,"batch: copy(owned), .. }) { 0 }","batch: copy(owned), .. };\n    return if submit_sql(item) { 0 }")
+    text = replace(text,"return if qput(SqlJob", "var item = SqlJob")
+    text = replace(text,"batch: copy(owned), .. }) { 0 }","""batch: copy(owned), .. };
+    if item.write && kv_cut != 0 {
+        if kv_seed { kv_seed = false; }
+        else { item.cut = kv_cut; kv_cut = 0; }
+    }
+    return if submit_sql(item) { 0 }""")
     text = replace(text,"SqlJob { db: db, token: token,", "SqlJob { db: token+1, token: token,")
     text = replace(text,"""        let job = qget<SqlJob>();
         if job.db == 0 { return; }""","""        var record: u8[>..] = [];
@@ -131,8 +157,12 @@ const FETCH_GROUP_HOLD""")
         assert(qput(SqlDone { token, memory, copy(rows) }));
         dd_notify();""","""        sql_result(record,serial,job.token,ok,memory,rows[..]);
         assert(linux::write(channel,record[..]) == record.len);
-        if job.cut == 2 || job.cut == 5 { stop_writer(channel); }
+        if job.cut == 2 || job.cut == 5 || job.cut == 7 { assert(ok); stop_writer(channel); }
         assert(linux::write(channel,record[..8]) == 8);""")
+    text = replace(text,'                if ok { ok = dd_db_exec(job.db, "COMMIT", "") >= 0; }',
+                   """                if ok && job.cut == 6 { stop_writer(channel); }
+                if ok { ok = dd_db_exec(job.db, "COMMIT", "") >= 0; }""")
+    text += "\nvar kv_cut: i64 = 0;\nvar kv_seed: bool = true;\n"
     text += "\n"+Path(__file__).with_name("sql_channels.goose").read_text()
     storage.write_text(replace(text,"        if !ok { rows.clear(); }","""        if job.db > 0 {
             assert(ddsql::owner(job.db) >= 0);
@@ -174,6 +204,10 @@ def install(src):
         else if s == "--test-unkeyed-loss" { loss_cut = 3; }
         else if s == "--test-group-stage" { loss_cut = 4; }
         else if s == "--test-group-receipt" { loss_cut = 5; }
+        else if s == "--test-kv-queued" { kv_cut = 9; }
+        else if s == "--test-kv-stage" { kv_cut = 6; }
+        else if s == "--test-kv-receipt" { kv_cut = 7; }
+        else if s == "--test-kv-unknown" { kv_cut = 7; kv_seed = false; }
         else if s == "--help" || s == "-h" {""")
     text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
     text = replace(text,"        pump_drain();","        pump_drain();\n        resume_rotation(req);")
@@ -230,7 +264,9 @@ def launch(elf, root, cut=0):
             "--data-dir","","--public-base-domain","example.com"]
     if cut:
         args.append({1:"--test-stage-loss",2:"--test-receipt-loss",3:"--test-unkeyed-loss",
-                     4:"--test-group-stage",5:"--test-group-receipt"}[cut])
+                     4:"--test-group-stage",5:"--test-group-receipt",
+                     6:"--test-kv-stage",7:"--test-kv-receipt",8:"--test-kv-unknown",
+                     9:"--test-kv-queued"}[cut])
     with ev.adopt_orphans(), subprocess.Popen(args,cwd=root,env={},start_new_session=True,
             stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0) as p:
         try:
@@ -678,6 +714,8 @@ def run(elf,work):
                     config=dict(runtime="scriptw",public=True,bindings=[dict(type="memory",binding="M")]),
                     temporary=False)
 
+    from kv_loss import check_kv
+    check_kv(elf,work)
     occupied(elf,deployment)
     idle_replacement(elf,deployment)
     for cut in (4,5):

@@ -106,7 +106,7 @@ Never bypass signed admission or inherit test-only authority in service.
 
 Preserve L66’s four independent SQL inboxes and one credit per lane.
 Exercise grouped recovery, idle replacement, drain and socket ownership
-after every transport change. Next prove live ambiguous KV and four-lane
+after every transport change. Next extend live KV recovery and four-lane
 saturation semantics before expanding authority. Keep recovery evidence
 independent of provisional reply bytes. Prove outer supervisor loss and
 the same ownership contract for each remaining queue before broadening
@@ -120,3 +120,8 @@ only via a clean launcher with measured limits and a verified drain path.
 Keep L68's keep-alive and busy-rotation cases. Future overlapping
 publication needs immutable generation ownership for code, controller
 state and per-socket callbacks. Never recycle a handle with live jobs.
+
+Keep L69's stock conflict and unknown-write controls. Next exercise
+four-lane saturation with concurrent shard loss. For additional KV
+shapes agree on SQLite-owned evidence and preserve explicit storage
+failure on unknown reads. Never turn an unavailable read into a miss.

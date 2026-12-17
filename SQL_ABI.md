@@ -305,3 +305,15 @@ the old floor. Only Published permits advancing by the full group.
 Fail the affected requests even then. Partial or unavailable evidence
 quarantines that shard. This protocol does not resolve ambiguous KV
 writes or distributed writers.
+
+## L69 single-key handoff
+
+The event loop retains the acknowledged tuple and proposed put before
+DD consumes its pending input. After fencing the worker, open a fresh
+read-only shard owner and call `ddsql::reconcile` with the exact key,
+prior and proposed revisions. The event loop keeps its connection out
+of the worker. The result controls floor advancement, never a fabricated
+success. Close the new reader even on divergent evidence unless the owner
+already invalidated it. See L69 for the bounded subset and fixtures.
+Missing receipts, deletes and groups need independently validated
+provider evidence before this can cover them.

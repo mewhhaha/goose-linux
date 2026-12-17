@@ -206,6 +206,8 @@ fn supervise_sql(parent: i64) {
             write_stdout(pid_line);
             flush_stdout();
         }
+        // Startup-only cut before forwarding a queued KV mutation.
+        if job.cut == 9 { stop_writer(parent); }
         reply.clear();
         if !released(child.fd,serial,job,record[..],reply) {
             var status = -1;
