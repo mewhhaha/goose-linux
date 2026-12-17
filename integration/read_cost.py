@@ -59,12 +59,12 @@ def encoded(i):
     return b'{"$dd":1,"o":[],"r":"'+value(i)+b'"}'
 
 
-def prepare(root, exe, mode, size):
+def prepare(root, exe, mode, size, *, deployment=None):
     with stock(exe,root) as (port,_,post):
         post("/v1/deploy",command("point"))
         assert call(port,"seed") == (200,b"1")
         if mode not in ("point","compact"):
-            post("/v1/deploy",command(mode))
+            post("/v1/deploy",deployment if deployment is not None else command(mode))
     state = root/"data/state"
     template = state/"shard-12.db"
     with closing(sqlite3.connect(template)) as conn, conn:
@@ -143,7 +143,7 @@ def install_scope(src):
             js_abort(msg.slot,"cancel list before delivery");
         }
         let lane = js_slots[msg.slot];
-        let deliver = listed && generation > 0 && !lane.aborted && !lane.retiring && lane.instance == generation;
+        let deliver = listed && js_owner_live(msg) && generation > 0 && !lane.aborted && !lane.retiring && lane.instance == generation;
         let released = if scoped { ddsql::end_reads_v1(generation, token, deliver) } else { 1 };
         // Never reuse an executor with uncertain read-mark ownership.
         assert(released >= 0);

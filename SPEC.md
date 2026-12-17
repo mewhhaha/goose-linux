@@ -2726,3 +2726,53 @@ survived release. These shared-host samples do not resolve the earlier
 p95 variability or establish a production throughput gain. The local
 replay covers the signed server and read paths. Hosted jobs were blocked
 by billing before execution. Extended HTTPS interruption was excluded.
+
+## L81 — Overlapping JS fetches and request cancellation
+
+This supersedes L80's single-pin rule in the staged persistent server.
+Use the L79 providers and the registered `--persist --deployment
+--read-cost` gate in both profiles. The ordinary deployment, stock
+restart, SQL and codec checks must pass on the same executable.
+
+* Each DD fetch owns a stream ID in a specific isolate instance. Store
+  the original socket handle on the live entry. Match all three before
+  polling. No JS value supplies the identity. Reject cancelled, expired
+  and wrong-generation calls before storage. Stream output must target
+  the caller's own ID. Permit a matching terminal op 23 to release its
+  pin on cancellation. Preserve DD's separate transfer cleanup and
+  provider authorization checks.
+* [The staged interpreter](integration/js_context.py) captures the
+  subscriber on pending reactions, immediate jobs, thenables, awaits,
+  microtasks and timers. Restore the previous owner after dispatch.
+  This keeps each subscriber's identity when another fetch fulfills
+  a shared promise. Origin zero is reserved for non-fetch turns.
+  [Timer rights](integration/js_timer.goose) follow the live fetch
+  until DD finalizes it, including waitUntil. Remove its timers and
+  refuse late timer registration. Retain at most 256 live IDs per VM.
+* A suspended peer reset follows DD's existing poll and cancellation
+  path. During a fragmented op 5 reply, a detected reset closes only
+  the matching socket, posts cancellation once and terminates the
+  exact outstanding serial at the current offset. Discard the prefix.
+  Let sibling pins and queued commands drain before the normal worker
+  join and replacement. No SQL scope covers JS suspension or delivery.
+  The optional scoped list still ends synchronously before sending.
+* [The executable regression](integration/test_snapshot_transfer.py)
+  uses two sockets in one isolate. One fetch resolves the other's
+  promise. Reset the waiting socket after both JS turns park, then
+  separately reset during a fragmented snapshot. A stock SQLite
+  connection must commit and truncate while both calls are pending.
+  Require the abort signal, rejection of a late Memory mutation, no
+  stale interval, and exact new bytes from a timer and microtask on
+  the surviving request. Prove idle, waitUntil, 260 sequential
+  requests and same-instance reuse for the first case. Require the
+  old child to disappear before a higher generation handles a new
+  fetch in the second. Reopen through both servers and check every
+  value and revision of the 1000-field shard with stock SQLite.
+* The test-only flags observe parked/idle states or pause a copy
+  outside locks for a real reset. They do not synthesize success.
+  This covers the pinned DD interpreter in Linux x86-64 process
+  workers. It does not preempt arbitrary JS, reclaim user-held
+  closures, undo a committed write or revoke already delivered bytes.
+  Worker replacement requires an idle point. Abrupt loss of a shared
+  queue owner still fences the scheduler. Production admission and
+  native thread/continuation parity remain open.

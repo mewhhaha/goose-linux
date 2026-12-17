@@ -179,35 +179,38 @@ def watch_sql(src):
 
 
 def install_snapshot(src):
+    import js_context
+    js_context.install(src)
     isolates = src/"dd_isolates.goose"
-    text = replace(isolates.read_text(),"    assert(qput(msg));\n    dd_notify();\n    let result = js_get_answer(js_self);","""    if op == 5 {
+    text = replace(isolates.read_text(),"    assert(qput(msg));\n    dd_notify();\n    let result = js_get_answer(js_self);","""    msg.generation = snapshot_instance;
+    msg.origin = es.request_stream;
+    if op == 5 {
         snapshot_serial++;
         msg.num = snapshot_serial;
-        msg.kind = snapshot_instance;
-        msg.id = snapshot_origin;
     }
     assert(qput(msg));
     dd_notify();
-    let result = if op == 5 { receive_snapshot(js_self,msg.num) } else { js_get_answer(js_self) };""")
+    let result = if op == 5 { receive_snapshot(js_self,msg.num,msg.origin) } else { js_get_answer(js_self) };
+    if op == 23 { release_fetch(es,msg.id); }""")
     text = replace(text,"            js_send_answer(slot, answer);","""            if msg.op == 5 { send_snapshot(msg,answer); }
             else { js_send_answer(slot, answer); }""")
     # The registered thread entry already receives the trusted slot instance.
     text = replace(text, "    js_self = slot;", "    snapshot_instance = instance;\n    js_self = slot;")
-    text = replace(text,"        let ok = ready && js_call(vm, dev, msg);","""        snapshot_origin = if msg.kind == JS_FETCH { msg.id } else { 0 };
-        let ok = ready && js_call(vm, dev, msg);
-        snapshot_origin = 0;""")
     text = replace(text,"            if !js_slots[slot].aborted { js_bridge(msg, answer); }",
-                   """            if !js_slots[slot].aborted && (msg.op != 5 || msg.kind == js_slots[slot].instance) {
+                   """            if js_owner_live(msg) {
                 js_bridge(msg,answer);
-            }""")
+            } else { answer.kind = VK_NULL; }""")
+    text = replace(text,"        js_slots[slot].due = msg.third;",
+                   "        js_slots[slot].due = msg.third;\n        observe_suspension(slot,msg);")
     text += "\n"+Path(__file__).with_name("js_snapshot.goose").read_text()
     text += "\n"+Path(__file__).with_name("snapshot_cuts.goose").read_text()
     text = replace(text,"        let lane = js_slots[req.slot];","""        wait_for_reset(req,peer,pos,total);
         let lane = js_slots[req.slot];""")
     text = replace(text,"        if end == total { return; }","""        if end == total {
+            if test_async_cuts || test_suspended_cuts { report_cut("delivered",req.slot,req.generation,req.origin); }
             if test_snapshot_cuts {
                 assert(!test_cut_next);
-                report_cut("complete",req.slot,req.kind,end);
+                report_cut("complete",req.slot,req.generation,end);
                 test_cut_next = true;
             }
             return;
@@ -222,6 +225,8 @@ def install_snapshot(src):
     server = src/"dd_server.goose"
     server.write_text(replace(server.read_text(),'        else if s == "--test-stage-loss"',
                        '''        else if s == "--test-snapshot-cuts" { test_snapshot_cuts = true; }
+        else if s == "--test-suspended-cuts" { test_suspended_cuts = true; }
+        else if s == "--test-async-cuts" { test_async_cuts = true; }
         else if s == "--test-list-cancel" { test_list_cancel = true; }
         else if s == "--test-stage-loss"'''))
 
@@ -323,8 +328,8 @@ def launch(elf, root, cut=0, *, report_launcher=False, read_cut=None):
             "--bind-private-addr",f"127.0.0.1:{private}","--private-token",token,
             "--data-dir","","--public-base-domain","example.com"]
     if read_cut is not None:
-        assert not cut and not report_launcher and read_cut in ("snapshot","list")
-        args.extend(["--test-snapshot-cuts"] if read_cut=="snapshot" else
+        assert not cut and not report_launcher and read_cut in ("snapshot","async","suspended","list")
+        args.extend(["--test-"+read_cut+"-cuts"] if read_cut!="list" else
                     ["--test-scoped-list","--test-list-cancel"])
     if report_launcher:
         args.append("--test-launcher")

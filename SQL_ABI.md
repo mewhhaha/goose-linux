@@ -386,7 +386,7 @@ the depth of 64 and existing 65536-byte record limit including headers.
 No mark or SQL statement is retained by the queue. Peak VM allocations
 and mixed traffic at the theoretical upper bound remain unverified.
 
-## L79 and L80 handoff
+## L79 through L81 handoff
 
 SQLite 80d881be842827508e49fe9587f4e00c6d9c0988 is installed without
 the sibling's old integration patch. On the optional synchronous list
@@ -397,9 +397,11 @@ Negative results are fatal to that executor. A snapshot uses DD's
 ordinary statement lifetime and completes all storage work before
 framing. No pager state, token or database handle crosses the queue.
 
-For an op 5 request the otherwise unused kind and id fields carry
-instance and current direct fetch ID respectively. The response id
-echoes the instance. The existing num field remains the RPC serial.
-A terminal null is empty and identifies the next expected offset. The
-receiver must drop any prefix and the old worker must finish and join
-before a new generation can reuse the inbox. See L80 for the limits.
+In L81 explicit generation and origin fields replace L80's overloaded
+kind and id. They carry the trusted worker instance and original stream
+ID through the host RPC and every op 5 reply, including rejection. The
+existing num field remains the RPC serial. A terminal null is empty and
+identifies the next expected offset. The receiver drops the entire
+prefix. Other requests retain their pins. A replacement may reuse the
+inbox only after the old worker finishes and joins. A list must have
+a live owner at scope release. No reader prefix survives unlock.

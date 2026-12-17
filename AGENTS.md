@@ -167,7 +167,11 @@ delivery after actual worker replacement and stock WAL reset. Never
 carry outstanding reader marks into an asynchronous transfer.
 
 Retain the real socket reset and nonempty WAL checkpoint tests whenever
-changing DD op 5 or scope delivery. Long term, carry explicit stream
-ownership across async JS continuations and prove safe cancellation for
-multiplexed clients before broadening the single-fetch rule. A shared
-queue with an abruptly lost owner remains fail-stop.
+changing DD op 5 or scope delivery. Require L81's overlapping abort
+and waitUntil checks after any interpreter scheduling change. Capture
+the subscriber at registration. Never guess from the current resolver
+or retire a sibling to simplify cancellation. Next prove bounded drain
+under continuous new admission and verify timer/stream identity through
+each additional callback source. Long term, expose the same lifetime
+contract to reviewed native continuations. A shared queue with an
+abruptly lost owner remains fail-stop.
