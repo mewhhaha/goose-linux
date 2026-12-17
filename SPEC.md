@@ -3033,7 +3033,7 @@ fixed. Full snapshots remain mandatory even for a single point result.
   misses and long names on the normal parser. String-valued object fields
   still use the same decoder and maximum depth. A fresh plain object
   has neither indexed elements nor a callable body. Apply DD's existing
-  property update and special handling of __proto__.
+  property update and special handling of `__proto__`.
 * [The stock tests](integration/memory_contract.py) require duplicate
   key replacement, escaped names, revivers, ordered numeric keys, empty
   and long names, non-BMP text, nested objects and nine SyntaxErrors.
@@ -3076,3 +3076,52 @@ guest code. Each ordinary series still uses 93 checked warm responses
 per arm and the 33-frame nearby series covers 10, 257, 997 and 1000
 fields. Validate VM changes in DD before upstream adoption. This
 performance-only selector never authorizes deployment.
+
+### L84 results and limits
+
+[L84.tsv](L84.tsv) records the ordinary whole-request timings and the
+separate trace. The controls are the L83 staged code with the same
+SQLite `0b59d9ec11bb390b5074ac09f254c8b7a99b222d` as L84 and the
+independently built L83 stock DD. The [README](README.md#l84--default-js-snapshot-decoding)
+shows 1000-field results. Use the same AMD EPYC 9V74 CPU pairs as L83.
+This was a shared machine with other builds and benchmarks running.
+Treat differences between profiles, and especially tails, with care.
+
+* Release p95 improved by 25% in A and 20% in B against the staged
+  control. At 997 fields it fell from 19.798 to 16.499 ms. Stock took
+  7.315 ms. At 10 fields it rose from 1.343 to 1.715 ms. At 257 fields
+  fast p50 rose from 3.801 to 4.046 ms. No claim of a uniform speedup.
+* Both profiles still beat stock for Scriptw point reads. One-frame
+  list p50 and rate still beat stock in both. Release one-frame list
+  p95 was 11.288 vs 14.704 ms. Fast lost at p95, 17.121 vs 15.556 ms.
+  Both profiles still lost on the 33-frame list. No scoped-list option
+  was used. The fast one-frame snapshot had a stock p95 spike to
+  30.013 ms. Stock won on p50 and rate for every snapshot size.
+* The two Goose arms made identical measured base reads, WAL reads
+  and WAL mappings for every paired fixture. Neither guest reduced
+  materialization or the number of fields inspected.
+
+[L84-snapshot.tsv](L84-snapshot.tsv) uses the L83 component definitions.
+Run twice on CPUs 0,1 for each profile, reversing argument order on
+the second pass. Each cell below shows the two separate eleven-turn
+medians in ms for the 212025-byte snapshot at 33 frames.
+
+| Profile and guest | UTF-16 | JSON parse | Whole guest outside RPC | SQL |
+|---|---:|---:|---:|---:|
+| Fast, L83 | 1.017 / 0.871 | 3.069 / 3.189 | 5.937 / 5.758 | 4.292 / 3.728 |
+| Fast, L84 | 0.824 / 1.368 | 2.084 / 3.263 | 4.476 / 6.688 | 3.364 / 4.041 |
+| Release, L83 | 0.969 / 1.406 | 2.928 / 4.725 | 5.493 / 8.842 | 3.417 / 3.472 |
+| Release, L84 | 0.911 / 0.900 | 1.993 / 2.015 | 4.330 / 4.656 | 3.271 / 3.070 |
+
+Release parsing improved in both orders. Fast components were mixed.
+The release guest outside RPC still takes roughly as long as a complete
+stock request before accounting for SQL and transport. A host-only
+change cannot remove the VM's string representation. Next measure
+the cost of VM object construction against DD's complete language
+tests and pursue row materialization with the SQLite provider. Keep
+the full visible JSON and callback semantics, including error paths.
+
+Clean archives of 5585da9 passed the Linux loopback tests, ELF/build
+audit and DD package/deploy/serve smoke tests locally in both direct
+profiles. These are targeted checks in addition to the staged comparisons,
+not a new full release qualification.

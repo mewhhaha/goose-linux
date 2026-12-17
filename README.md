@@ -14,6 +14,39 @@ before considering production use.
 
 ## Benchmarks against stock DD
 
+### L84 · Default JS snapshot decoding
+
+**The staged parser reduced p95 in all four 33-frame comparisons below.
+Stock DD still served these requests faster.** This is a whole DD
+request over loopback. The guest parses the complete Memory snapshot
+even though the response returns one field. The experiment changes
+the JS guest in disposable builds only. DD would need to adopt and
+qualify the change.
+
+Each cell shows **staged / previous / stock DD**. A and B each cover
+93 checked warm requests per server, alternating the last two keys,
+with a stock reader holding 33 WAL frames per shard. A also tested
+10, 257 and 997 fields separately. Both Goose arms use the same
+SQLite revision. Lower latency and higher request rates are better.
+
+| Build | Run | p50 (ms) | p95 (ms) | Sequential req/s |
+|---|---|---:|---:|---:|
+| `-O0` | A | 10.801 / 10.885 / 3.828 | 16.141 / 17.385 / 6.539 | 85.19 / 80.35 / 235.09 |
+| `-O0` | B | 10.658 / 13.101 / 4.152 | 17.484 / 23.848 / 6.64 | 85.04 / 71.72 / 225.49 |
+| `-O2` | A | 11.967 / 12.81 / 4.554 | 17.76 / 23.74 / 6.084 | 80.78 / 69.35 / 210.74 |
+| `-O2` | B | 11.694 / 13.396 / 4.511 | 15.571 / 19.501 / 5.672 | 85.49 / 71.99 / 218.57 |
+
+![Default JS snapshot p95, staged Goose versus stock DD. -O0 · Run A 16.141 versus 6.539 ms. -O0 · Run B 17.484 versus 6.64 ms. -O2 · Run A 17.76 versus 6.084 ms. -O2 · Run B 15.571 versus 5.672 ms.](docs/benchmarks/js-direct.svg)
+
+Use Linux `5585da9c391631fe643a1dbf9477ea322d603903` with the
+[paired commands and exact provider pins](SPEC.md#l84--staged-js-string-decoding).
+The [full results](L84.tsv) include one-frame trials, point and list
+reads, small fixtures and separately traced I/O. The [instrumented
+timings](L84-snapshot.tsv) separate guest decoding, SQL and delivery.
+These timings overlap and come from separate builds.
+
+### L83 · Original storage comparison
+
 **Scriptw point reads beat stock DD in both profiles.** Default JS
 snapshots still trail stock. Batching write-ahead log (WAL) reads cut
 release KV list median latency from 39.964 to 12.340 ms in run A.
