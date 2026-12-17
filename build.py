@@ -58,6 +58,7 @@ def install_runner_bindings(wtime_root):
          '\n    else if name == "sys_ofd_fcntl" { process_syscall(a, 72, 3, 4); }'),
         ('else if name == "sys_fstat" { process_syscall(a, 5, 2, 2); }',
          """
+    else if name == "sys_gl_pin" { process_syscall(a, 203, 3, 4); }
     else if name == "sys_gl_map" { process_syscall(a, 9, 6, 0); }
     else if name == "gl_runtime" {
         x64_mov_rm(a,true,RAX,R15,SAVED_CTX);
@@ -122,7 +123,7 @@ def install_runner_bindings(wtime_root):
         }
     }"""),
             ('if process && (process_import(name) ||',
-             'if process && (name == "gl_fma64" || name == "gl_fma32" || name == "gl_spawn" || name == "gl_wait" || name == "gl_qput" || name == "gl_qget" || name == "gl_qpoll" || name == "gl_qlimit" || process_import(name) ||'),
+             'if process && (name == "gl_expire" || name == "gl_pin_cpu" || name == "gl_fma64" || name == "gl_fma32" || name == "gl_spawn" || name == "gl_wait" || name == "gl_qput" || name == "gl_qget" || name == "gl_qpoll" || name == "gl_qlimit" || process_import(name) ||'),
             ('process_primitive(a, wdec::mod_slice(lib, imp.name_span),',
              'if wdec::mod_slice(lib, imp.name_span) == "gl_packet" { gl_packet_call(a,m,functions,code.failure); continue; }\n            process_primitive(a, wdec::mod_slice(lib, imp.name_span),'),
             ('let command = if thread >= 0', """x64_mov_mi32(a,true,R15,960,0);
@@ -138,7 +139,7 @@ def install_runner_bindings(wtime_root):
             ('if wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span)) {',
              'if (wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span))) || gl_binding(m, imp).len != 0 {'),
             ('if wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name { continue; }',
-             'if gl_binding(m, imp) != name && (name == "gl_fma64" || name == "gl_fma32" || wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
+             'if gl_binding(m, imp) != name && (name == "gl_expire" || name == "gl_pin_cpu" || name == "gl_fma64" || name == "gl_fma32" || wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
         ],
     }.items():
         path = aot / file
@@ -154,6 +155,7 @@ def install_runner_bindings(wtime_root):
         runner.write((ROOT / "support/socket.goose").read_bytes())
         runner.write((ROOT / "support/shared.goose").read_bytes())
         runner.write((ROOT / "support/scheduler.goose").read_bytes())
+        runner.write((ROOT / "support/executor.goose").read_bytes())
 
 
 def build(stage, sources, native_runner=False, large_host=False, *, lower=None):

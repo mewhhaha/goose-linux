@@ -21,7 +21,14 @@ fn gl_export(m: const wdec::Module&, name: const u8[:], args: const u8[:], resul
 
 fn gl_binding(m: const wdec::Module&, imp: wdec::ImportRec) -> const u8[:] {
     if imp.kind != wdec::ImportKindTag.Func { return ""; }
-    if wdec::mod_slice(m,imp.module_span) != "goose" { return gl_fma_binding(m,imp); }
+    let group = wdec::mod_slice(m,imp.module_span);
+    if group == "env" {
+        let native = wdec::mod_slice(m,imp.name_span);
+        if native == "dd_guest_interrupt" && gl_signature(m,imp.type_idx,"ww","") { return "gl_expire"; }
+        if native == "posix_pin_cpu" && gl_signature(m,imp.type_idx,"w","w") { return "gl_pin_cpu"; }
+        return gl_fma_binding(m,imp);
+    }
+    if group != "goose" { return ""; }
     if goose_cpu_count(m,imp) { return "wt_parallelism"; }
     let name = wdec::mod_slice(m,imp.name_span);
     let t = imp.type_idx;

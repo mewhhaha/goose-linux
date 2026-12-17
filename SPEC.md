@@ -1275,3 +1275,38 @@ took 3.99 and 4.54 seconds respectively. These are single-run observations.
 
 L37 now reaches the DD guest interrupt import. Complete the lane lifetime
 and generation contract before binding the other guest operations.
+
+## L42 — executor interruption and CPU selection
+
+The trusted linker accepts exactly env.dd_guest_interrupt(i64,i64) → ()
+and env.posix_pin_cpu(i64) → i64. Use both profiles and disable the
+goosew daemon. The original L37 control checks the four L41/L42
+signatures in the prepared full server. The executable probes below
+exercise each implementation before the corresponding release gate.
+
+* `python3 integration/test_native_event.py` uses the actual DD deadline,
+  disconnect and resume paths. The event loop validates the request
+  generation before issuing an interrupt. The runner atomically writes
+  0x7fff0002 for any nonzero expiration and clears on zero. Reject stale
+  requests in the event loop. Ignore lane numbers outside 0–7 as DD does.
+  Check all eight words for isolation, observe a live CPU-bound guest trap
+  on deadline and reset and require successful reuse. Only the private
+  guest linker exposes an address to the native reset operation.
+* `python3 integration/test_pin.py` uses DD's actual script_core affinity
+  call in a spawned worker. Compare the child and parent against kernel
+  affinity masks, including a non-contiguous pair when available and an
+  unavailable ordinal. The syscall operates on the calling Linux task
+  only. Follow DD's 1024-bit cpu_set_t bound. Return -1 for unavailable
+  CPUs or denied syscalls without substituting another processor.
+
+Each generation owns one scheduler mapping. The first 1024 bytes track
+workers, then eight aligned interrupt slots occupy separate cache lines.
+Worker startup inherits the mapping. Reuse is authorized only after a
+matched result. These operations do not confer ownership of native guest
+handles. The strict full executable now first requires
+`env.dd_guest_reset(i64,i64,i64,i64) -> i64`. OPEN, RESET, CLOSE,
+BYTES and STEP need the same authenticated executor-local owner. A raw
+pointer created after a fork in another worker cannot satisfy that ABI.
+The L31 path already executes those operations inside the scoped native
+driver. Full DD, HTTP, crypto, encoding, process and persistence
+integration remain separate gates.

@@ -30,14 +30,22 @@ def check(checkout, strict):
             remaining = dd_link.imports(module)
         if remaining:
             raise SystemExit(f"unexpected residual SQL imports {remaining}")
-        section, _, _ = dd_link.check(wasm, {})
+        section, _, types = dd_link.check(wasm, {})
         stream = section(2)
+        resolved = {}
         for _ in range(dd_link.unsigned(stream)):
             namespace, name = dd_link.vector(stream), dd_link.vector(stream)
             if stream.read(1) != b"\0" or name in (b"dd_address", b"dd_copy_in", b"dd_copy_out", b"dd_completion_fd", b"dd_notify"):
                 raise ValueError((namespace,name))
-            dd_link.unsigned(stream)
-        marker = b'"env"::"dd_guest_interrupt" (FuncType { params: [I64, I64], results: [] }) is not supported'
+            signature = types[dd_link.unsigned(stream)]
+            if namespace == b"env" and name in (b"gs_mul_add", b"gs_mul_addf", b"dd_guest_interrupt", b"posix_pin_cpu"):
+                if name in resolved:
+                    raise ValueError(name)
+                resolved[name] = signature
+        if resolved != {b"gs_mul_add": (b"|||",b"|"), b"gs_mul_addf": (b"}}}",b"}"),
+                        b"dd_guest_interrupt": (b"~~",b""), b"posix_pin_cpu": (b"~",b"~")}:
+            raise ValueError(resolved)
+        marker = b'"env"::"dd_guest_reset" (FuncType { params: [I64, I64, I64, I64], results: [I64] }) is not supported'
         if not p.returncode or marker not in p.stderr or (products/"dd_server.elf").exists():
             raise SystemExit(f"expected full server blocker changed {p.stderr[-1000:]!r}")
         print("::warning::BLOCKED full DD after 22 SQL and both completion bindings", sorted(remaining), marker.decode())

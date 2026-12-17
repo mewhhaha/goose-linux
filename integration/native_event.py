@@ -36,8 +36,7 @@ def install(tree, src):
         out.write("""
 // The first 1024 bytes are worker slots. The queue staging starts at 4096.
 export fn gl_interrupt(lane: i64) -> i64 {
-    if lane < 0 || lane >= 8 { host_fail(); }
-    return gl_state()+1024+lane*64;
+    return gl_lane_word(lane);
 }
 """)
     (tree / "src/scriptw").symlink_to(src / "scriptw")
@@ -148,7 +147,7 @@ def sequences(host, src):
         if key == 0 { msg.resume_for = received[lane]; }
         sent[lane] = if sent[lane] == 0 { 16+lane } else { sent[lane]+16 };
         msg.stamp = sent[lane];
-        if lane != SYNC_LANE { wcapi::save32(gl_interrupt(lane),0); }
+        if lane != SYNC_LANE { dd_guest_interrupt(lane,0); }
         script_send(lane,msg);""")
     host = replace(host, '    let reply = qget<SyncResult>();', """    let reply = qget<SyncResult>();
     assert(reply.message.lane == SYNC_LANE && reply.message.stamp == sent[SYNC_LANE]);
@@ -169,7 +168,7 @@ def sequences(host, src):
     dd = (src / "dd_scheduler.goose").read_text()
     interrupt = block(dd, '        if job.state == FETCH_JS && !job.interrupted', '        if job.state != FETCH_WAIT')
     interrupt = replace(interrupt, 'dd_guest_interrupt(slot,1);',
-                        'assert(sent[slot] > received[slot]); wcapi::save32(gl_interrupt(slot),0x7fff0002); write_stderr("interrupt\\n");')
+                        'assert(sent[slot] > received[slot]); dd_guest_interrupt(slot,1); write_stderr("interrupt\\n");')
     return replace(host, '    }\n}\nfn expire_idle_fetches()', interrupt+'    }\n}\nfn expire_idle_fetches()')
 
 

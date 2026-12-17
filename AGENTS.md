@@ -17,6 +17,7 @@ long-term interface, together with the test that permits the next step.
   Compare offline control snapshots across real stock DD deployment and rollback. Keep live SQL execution in goose-sqlite.
   Check full SQL imports against the actual emitted module. Profile the restored guest before optimizing its execution boundary.
   Exercise the real Goose SQLite memory64 read owner on live stock WAL. Test observer invalidation under contention. Check all 22 signatures and serialized Memory pins. Keep server writes and checkpoint authorization off. Use the isolated L40 writer only to test the stock control schema and restart contract.
+  Keep the eight DD interrupt words per generation. Check CPU masks from the kernel and require executor-local handle ownership before extending the guest ABI.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.
   Test restored native routes, socket resets mid-execution, stale generations and worker teardown. Profile cold compilation separately from warm calls.
   Use the same completion binding in every staged event loop. Exercise saturation and both sides of the drain/scan race before changing notification behavior.

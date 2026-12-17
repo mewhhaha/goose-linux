@@ -2,6 +2,7 @@
 // Driver arguments live in a separate fixed buffer, never in guest memory.
 import guest.driver;
 import c_api.native;
+extern fn dd_guest_interrupt(lane: i64, expired: i64) = "dd_guest_interrupt";
 extern fn gl_interrupt(lane: i64) -> u64;
 
 fn dd_guest_reset(h: i64, lane: i64, fuel: u64, pages: u64) -> i64 {
@@ -64,6 +65,16 @@ fn fault_mode() -> bool {
 // DD's normal fetch catches JS exceptions. Exercise its imported WASI
 // exit separately and require a host error instead of process exit.
 fn check_exit() {
+    // Exercise the actual import against the exact addresses the guest
+    // polls. There is no outstanding request when this probe runs.
+    for lane in 8 {
+        dd_guest_interrupt(lane,-1);
+        dd_guest_interrupt(-1,1);
+        dd_guest_interrupt(8,1);
+        for j in 8 { assert(wcapi::load(gl_interrupt(j)) == (if lane == j { 0x7fff0002 } else { 0 })); }
+        dd_guest_interrupt(lane,0);
+        assert(wcapi::load(gl_interrupt(lane)) == 0);
+    }
     // EXIT_MODULE
     let h = wcapi::dd_dispatch(0,guest::OPEN,0,0,wcapi::address(wasm),wasm.len as u64);
     assert(h > 0 && dd_guest_reset(h,0,10000,16) == 0);
@@ -107,7 +118,7 @@ fn interrupt_reset(lane: i64, handle: i64, stamp: i64) -> bool {
     g_fetch.jobs[lane].aborted = true;
     cancelled += 1;
     g_fetch.jobs[lane].interrupted = true;
-    wcapi::save32(gl_interrupt(lane),0x7fff0002);
+    dd_guest_interrupt(lane,1);
     if probing { write_stderr("socket-reset\n"); }
     return true;
 }
