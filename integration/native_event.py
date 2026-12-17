@@ -43,6 +43,9 @@ export fn gl_interrupt(lane: i64) -> i64 {
     for path in src.glob("dd_*.js"):
         shutil.copyfile(path, dest / path.name)
     names = ["http_encoding", "dd_common", "dd_http", "dd_crypto"]
+    if (src / "sqlite.goose").exists():
+        (tree / "src/sqlite").symlink_to(src / "sqlite")
+        names.append("sqlite")
     if (src / "codecs").is_dir():
         # The optional paired DD encoding selector owns these sources.
         # Keep the same trusted linker and trace on both host variants.
@@ -84,7 +87,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
 
 
 def modules(text):
-    for name in ("dd_common", "dd_http", "dd_crypto", "http_encoding", "dd_encoding"):
+    for name in ("sqlite", "dd_common", "dd_http", "dd_crypto", "http_encoding", "dd_encoding"):
         text = text.replace(f"import {name};", f"import guest.{name};")
     return text.replace("import wtime.", "import ").replace("import runtime.executor;", "import guest.executor;").replace('embed_file("dd_', 'embed_file("guest/dd_')
 
@@ -103,8 +106,11 @@ def sequences(host, src):
         if key == 0 { msg.resume_for = received[lane]; }
         sent[lane] += 1;
         msg.stamp = sent[lane];
-        wcapi::save32(gl_interrupt(lane),0);
+        if lane != SYNC_LANE { wcapi::save32(gl_interrupt(lane),0); }
         script_send(lane,msg);""")
+    host = replace(host, '    let reply = qget<SyncResult>();', """    let reply = qget<SyncResult>();
+    assert(reply.message.lane == SYNC_LANE && reply.message.stamp == sent[SYNC_LANE]);
+    received[SYNC_LANE] = reply.message.stamp;""")
     host = replace(host, 'fn script_receive(lane: i64)', 'fn assemble(lane: i64)')
     host = replace(host, 'let reply = script_receive(lane);', 'let reply = next_command(lane,true);')
     assert host.count("task = script_receive(lane);") == 3

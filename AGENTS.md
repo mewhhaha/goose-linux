@@ -16,6 +16,7 @@ long-term interface, together with the test that permits the next step.
   Compare offline control snapshots across real stock DD deployment and rollback. Keep live SQL execution in goose-sqlite.
   Check full SQL imports against the actual emitted module. Profile the restored guest before optimizing its execution boundary.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.
+  Test restored native routes, socket resets mid-execution, stale generations and worker teardown. Profile cold compilation separately from warm calls.
   Keep the audited host selector shared with private negotiated-stream tests. Do not fork the native linker for codecs.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep

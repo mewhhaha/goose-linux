@@ -13,7 +13,7 @@ from event_loop import HERE, block, cut, replace, stage
 from test_event import audit, dd, full_dd, javascript, read, server, FIRST, TAIL
 
 
-def build(src, *, codecs=None):
+def build(src, *, codecs=None, native=False):
     worker = (src / "dd_worker.goose").read_text()
     storage = (src / "dd_storage.goose").read_text()
     wasm = (src / "dd_wasm.goose").read_text()
@@ -21,7 +21,7 @@ def build(src, *, codecs=None):
     loader += block((HERE / "restore.goose").read_text(), "// The caller", "// Parse each")
     loader += block(storage, "struct CellRef", "fn sql_query(")
     loader += block(storage, "fn sql_decode(", "// --- Storage root")
-    # DD's startup validation uses its own synchronous interpreted lane.
+    # DD's startup validation uses its own synchronous validation lane.
     loader += block(wasm, "fn scriptw_run(", "    if op == SCRIPTW_COLD &&")
     loader += """    if op != -2 { err.append(arg[..]); return false; }
     out.append(arg[..]);
@@ -40,7 +40,7 @@ def build(src, *, codecs=None):
     prepare = replace(prepare, "ctrl_load_active_deployments(g_storage, res)", "ctrl_load_active_deployments(res)")
     prepare = cut(prepare, "        let now = now_unix_ms();", "        let source = sql_cell_bytes",
                   "        if temp { rt_record_restore_failure(wname); continue; }\n")
-    entry = stage(src, loader+prepare, codecs=codecs)
+    entry = stage(src, loader+prepare, codecs=codecs, native=native)
     text = cut(entry.read_text(), "fn register(", "fn setting(")
     text = replace(text, "    if op != 0 && op != SCRIPTW_STREAM_START",
                    '    if lane == SYNC_LANE { return wrt::host_error("no startup I/O"); }\n'

@@ -5,8 +5,8 @@ import c_api.native;
 extern fn gl_interrupt(lane: i64) -> u64;
 
 fn dd_guest_reset(h: i64, lane: i64, fuel: u64, pages: u64) -> i64 {
-    let word = gl_interrupt(lane);
-    assert(word != 0);
+    let word: u64 = if lane == SYNC_LANE { 0 } else { gl_interrupt(lane) };
+    assert(lane == SYNC_LANE || word != 0);
     return wcapi::dd_dispatch(h as u64, guest::RESET, fuel, pages, word, 0);
 }
 
@@ -35,8 +35,8 @@ fn dd_guest_step(h: i64, op: i64, a: u64, b: u64, words: u64[:]) -> i64 {
 }
 
 // sent/received are parent-owned. owned is private to each worker process.
-var sent: i64[8] = [0;8];
-var received: i64[8] = [0;8];
+var sent: i64[9] = [0;9];
+var received: i64[9] = [0;9];
 var owned: i64 = 0;
 var probing = false;
 

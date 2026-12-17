@@ -1013,3 +1013,17 @@ The single-repository Linux CI runs the common linker, supervisor, native
 guest and identity workloads. It has no access to private codec sources.
 The paired gate belongs to goose-codecs. This selector adds no SQL
 bindings, consumer defaults or permanent compiler artifacts.
+
+## L33 — native Scriptw on restored DD routes
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_native_routes.py ../goose-sqlite`
+and repeat at -O0. The L25 private input and required CI switch
+`GOOSE_REQUIRE_SQLITE=1` apply. L32 now selects the same DD restore code
+for the native driver. DD's synchronous validation queue uses slot 8 with
+its own command and acknowledgement sequence and no network interrupt
+word. Startup I/O remains forbidden. The listener is opened only after
+every restored guest passes validation. Both public versions, the second
+route, hidden and missing names, stream bytes, corrupt associations,
+journal rejection, invalid JS and unchanged backups share L25 assertions.
+This selects an immutable snapshot. Live SQL bindings and editing the
+deployment set while workers are running remain outside this gate.
