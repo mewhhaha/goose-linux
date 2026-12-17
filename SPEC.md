@@ -864,3 +864,53 @@ every word for zero. L24 checks timer, disconnect, short writes, deadlines
 and failure. L26 and the paired codecs C32 gate check both restored versions.
 Keep this extension isolated to the pinned test consumer until the upstream
 store exposes a supported private reset contract.
+
+## L29 — native DD bridge suspension and cancellation
+
+Run `python3 integration/test_native_bridge.py`. The L16 audited host
+build selects a separate entry with a fixed, independently assembled,
+import-free Wasm guest. It has the exact compiler bridge tag
+`dd_bridge(i32 × 7) -> i32` and export `dd_fetch(i32,i32) -> i64`.
+No user-supplied object enters the private linker. Exercise the original
+DD driver with wtime b7bbde58. The driver's private linker needs no C
+callbacks for this closed module. The native guest performs actual Wasm
+suspend instructions at operations 7 and 0, keeping the first reply on
+the operand stack through the second suspension. Check all seven words,
+fuel monotonicity, interleaved handles, rejection of a second invocation
+while parked and rejection of RESUME without a pending yield. Pass the
+negative cancellation value and abandon suspended instances through both
+RESET and CLOSE. Check both executable mappings are unmapped and no other
+program or shared library is launched. The test covers the driver ABI.
+Its probe supplies synthetic event arguments and does no socket I/O.
+
+### Native continuation integration plan
+
+Keep an opaque owner per lane and one generation per admitted operation.
+The owner retains the instance, stack, fuel, interrupt state and eight-word
+buffer. The poll loop receives a copied, validated event record and a
+generation, never guest or machine pointers. Admit at most one outstanding
+suspension. Correlate both connection generation and request sequence before
+sending resume status to the owner. Use DD's existing FETCH_TIMER and
+FETCH_WRITE transitions. On reset, timeout or peer loss, retire the
+generation, post one cancellation, then drain or drop the parked instance
+before reopening the lane. The owner must handle cancellation during a
+running export via epoch interruption, independently of the poll timeout.
+A late completion must release its resources without touching the next
+request. Join only after handles, interrupts and native code are released.
+
+Next exercise a compiler-produced module through guest::OPEN with the
+four real imports fd_write, proc_exit, clock_time_get and dd.bridge_read,
+including bounded copies across every suspend. Bind them to a checked,
+Goose-owned host callback interface, then run the L24 and C32 guest
+workloads against the same queue admission and teardown tests. Require
+the real dd_guest_open, dd_guest_reset, dd_guest_step, dd_guest_bytes,
+dd_guest_interrupt and dd_guest_close lifetime contract before enabling
+that path. L29 adds no production imports and does not demonstrate shared
+threads, interruption inside a running native guest or a native DD server.
+EOF
+cat >>README.md <<'DOC'
+
+The [SQL ABI handoff](SQL_ABI.md) covers DD statement and observer
+ownership. Run `python3 integration/test_snapshot.py` to test isolated
+Scriptw resets after growth and `python3 integration/test_native_bridge.py`
+for the separate native suspend/resume conformance probe.

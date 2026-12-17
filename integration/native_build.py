@@ -78,7 +78,7 @@ def adapt(src, tree, restart):
         (dest / filename).write_text(text)
 
 
-def compile_host(work, restart):
+def compile_host(work, restart, bridge=False):
     dd = work / ("dd-"+REV)
     build.unpack(work)
     source = OUT / (SHA + ".tar.gz")
@@ -96,6 +96,9 @@ def compile_host(work, restart):
             (f"wtime-{WT}/src/", f"wtime-{WT}/scripts/"))], filter="data")
     tree = work / ("wtime-"+WT)
     adapt(dd / "src", tree, restart)
+    if bridge:
+        from native_bridge import entry
+        (tree / "src/guest/dd_host.goose").write_text(entry())
     spec = importlib.util.spec_from_file_location("wt", tree / "scripts/build.py")
     w = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w)
@@ -121,4 +124,6 @@ def compile_host(work, restart):
 if __name__ == "__main__":
     if build.OPT not in ("-O0", "-O2") or os.getenv("GOOSEW_DAEMON") != "0":
         raise SystemExit("use test_native_dd.py")
-    compile_host(Path(sys.argv[1]).resolve(), sys.argv[2:] == ["--restart"])
+    if sys.argv[2:] not in ([], ["--restart"], ["--bridge"]):
+        raise SystemExit("unknown native fixture")
+    compile_host(Path(sys.argv[1]).resolve(), sys.argv[2:] == ["--restart"], sys.argv[2:] == ["--bridge"])

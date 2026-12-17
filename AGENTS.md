@@ -20,6 +20,7 @@ long-term interface, together with the test that permits the next step.
   only with an independent runner and consumer parity tests. Leave HTTP policy,
   queue ownership, journal ordering, generations and guest authorization to consumers.
   Preserve cancellation semantics through future native continuation and shared-thread support.
+  Keep the native bridge conformance probe separate from public worker admission. Require affine handles, checked wakeups and terminal cleanup before joining the paths.
 
 Choose small tested parts of that design. If a shortcut duplicates work, delays
 the durable path or needs replacement, implement the durable part directly and
