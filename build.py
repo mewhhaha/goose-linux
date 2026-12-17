@@ -86,7 +86,19 @@ def install_runner_bindings(wtime_root):
         x64_jmp(a,a.gl_restart);
         x64_bind(a,parent);
     }""")
-    backend.write_text(text + (ROOT / "support/affinity.goose").read_text()
+    # The process ABI carries values in 64-bit stack slots. Permit float
+    # bits only for the two exact FMA aliases. Keep all other checks.
+    for old, new in [
+        ("let slices = argc - ty.len1;", "let fused = gl_fma_binding(m,imp).len != 0;\n    let slices = argc - ty.len1;"),
+        ("if k != wtype::ValKind.I64 && (i < slices", "if !fused && k != wtype::ValKind.I64 && (i < slices"),
+        ("if k != wtype::ValKind.I32 && k != wtype::ValKind.I64 { x64_jmp(a, fail);",
+         "if !fused && k != wtype::ValKind.I32 && k != wtype::ValKind.I64 { x64_jmp(a, fail);"),
+    ]:
+        if text.count(old) != 1:
+            raise SystemExit("unexpected x64 process call ABI")
+        text = text.replace(old, new)
+    backend.write_text(text + (ROOT / "support/fma_x64.goose").read_text()
+                       + (ROOT / "support/affinity.goose").read_text()
                        + (ROOT / "support/scheduler_x64.goose").read_text())
     # The pinned x64 launcher's context is 1024 bytes. Reserve its last
     # word for private mapping metadata and 960..999 for workers. Assert the layout on each build.
@@ -110,7 +122,7 @@ def install_runner_bindings(wtime_root):
         }
     }"""),
             ('if process && (process_import(name) ||',
-             'if process && (name == "gl_spawn" || name == "gl_wait" || name == "gl_qput" || name == "gl_qget" || name == "gl_qpoll" || name == "gl_qlimit" || process_import(name) ||'),
+             'if process && (name == "gl_fma64" || name == "gl_fma32" || name == "gl_spawn" || name == "gl_wait" || name == "gl_qput" || name == "gl_qget" || name == "gl_qpoll" || name == "gl_qlimit" || process_import(name) ||'),
             ('process_primitive(a, wdec::mod_slice(lib, imp.name_span),',
              'if wdec::mod_slice(lib, imp.name_span) == "gl_packet" { gl_packet_call(a,m,functions,code.failure); continue; }\n            process_primitive(a, wdec::mod_slice(lib, imp.name_span),'),
             ('let command = if thread >= 0', """x64_mov_mi32(a,true,R15,960,0);
@@ -126,7 +138,7 @@ def install_runner_bindings(wtime_root):
             ('if wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span)) {',
              'if (wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span))) || gl_binding(m, imp).len != 0 {'),
             ('if wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name { continue; }',
-             'if gl_binding(m, imp) != name && (wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
+             'if gl_binding(m, imp) != name && (name == "gl_fma64" || name == "gl_fma32" || wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
         ],
     }.items():
         path = aot / file
@@ -137,6 +149,7 @@ def install_runner_bindings(wtime_root):
             source = source.replace(marker, replacement)
         path.write_text(source)
     with (aot / "support/runner.goose").open("ab") as runner:
+        runner.write((ROOT / "support/fma.goose").read_bytes())
         runner.write((ROOT / "support/ofd.goose").read_bytes())
         runner.write((ROOT / "support/socket.goose").read_bytes())
         runner.write((ROOT / "support/shared.goose").read_bytes())

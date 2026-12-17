@@ -1198,8 +1198,8 @@ Run twice with `GOOSEW_DAEMON=0` and `GOOSE_OPT=-O0` or `-O2`.
   event and native event tests share this binding. L38 requires live
   handoff, generation retirement and actual guest interruption.
 * L37 rejects residual notification imports in the full server. With
-  the 22 SQL providers, the first observed unsupported function is now
-  `env.gs_mul_add(f64, f64, f64) -> f64`. Preserve fused arithmetic.
+  the 22 SQL providers, L39 first reached
+  `env.gs_mul_add(f64, f64, f64) -> f64`. L41 supplies both widths.
   Full runtime, SQL semantics and launch remain unverified.
 
 This assumes one poll owner per process. A producer killed between enqueue
@@ -1241,3 +1241,37 @@ See [the SQLite handoff](SQL_ABI.md#control-database-handoff).
 A passing diagnostic leaves L40 blocked. Replace the diagnostic when
 behavior changes. Require the actual committed deployment ID to survive
 restart before using it to drive L38 activation.
+
+## L41 — correctly rounded multiply-add
+
+Bind only env.gs_mul_add(f64,f64,f64) → f64 and env.gs_mul_addf(f32,f32,f32)
+→ f32 in the trusted Linux x86-64 memory64 linker. The support module
+uses only integer operations on raw operand bits. The ABI does not
+require FMA3, AVX or particular CPU floating-point settings. Other
+architectures remain unverified.
+
+The exact product is at most 106 bits. Align both magnitudes to the
+smaller of the product quantum and the least subnormal quantum. The
+largest exponent gap plus mantissa is 3172 bits for binary64. Two fixed
+100-word arrays cover either orientation and addition carry. Subtract
+before rounding on cancellation. Round once, nearest with ties to even,
+including the subnormal boundary and overflow. Exact cancellation gives
+positive zero, two negative zeros give negative zero, and negative
+underflow preserves sign. Invalid operations and NaN inputs yield the
+positive canonical quiet NaN. No floating-point exception flags,
+alternate rounding modes or NaN payload propagation are exposed.
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 tests/test_fma.py` and repeat
+at -O0. Generate deterministic raw triples and compare with GNU libm
+fma and fmaf in the Python oracle only (glibc 2.41 locally, 2.39 on
+Ubuntu 24.04). Cover both signs, infinities, quiet and signaling NaNs,
+subnormals, tie directions, overflow rescue, cancellation, random bit
+patterns and known single-rounding witnesses. Compare every output bit
+after canonicalizing only the reference NaNs. Reject a mismatched
+integer declaration. Require the direct imports in Wasm and the standard
+build and ELF audits. On this x64 host the 51,966 pairs took 81 ms at
+-O0 and 69 ms at -O2 including pipes and launch. Traced cold builds
+took 3.99 and 4.54 seconds respectively. These are single-run observations.
+
+L37 now reaches the DD guest interrupt import. Complete the lane lifetime
+and generation contract before binding the other guest operations.

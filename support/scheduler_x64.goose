@@ -20,7 +20,8 @@ fn gl_export(m: const wdec::Module&, name: const u8[:], args: const u8[:], resul
 }
 
 fn gl_binding(m: const wdec::Module&, imp: wdec::ImportRec) -> const u8[:] {
-    if imp.kind != wdec::ImportKindTag.Func || wdec::mod_slice(m,imp.module_span) != "goose" { return ""; }
+    if imp.kind != wdec::ImportKindTag.Func { return ""; }
+    if wdec::mod_slice(m,imp.module_span) != "goose" { return gl_fma_binding(m,imp); }
     if goose_cpu_count(m,imp) { return "wt_parallelism"; }
     let name = wdec::mod_slice(m,imp.name_span);
     let t = imp.type_idx;

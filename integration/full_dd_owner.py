@@ -37,7 +37,7 @@ def check(checkout, strict):
             if stream.read(1) != b"\0" or name in (b"dd_address", b"dd_copy_in", b"dd_copy_out", b"dd_completion_fd", b"dd_notify"):
                 raise ValueError((namespace,name))
             dd_link.unsigned(stream)
-        marker = b'"env"::"gs_mul_add" (FuncType { params: [F64, F64, F64], results: [F64] }) is not supported'
+        marker = b'"env"::"dd_guest_interrupt" (FuncType { params: [I64, I64], results: [] }) is not supported'
         if not p.returncode or marker not in p.stderr or (products/"dd_server.elf").exists():
             raise SystemExit(f"expected full server blocker changed {p.stderr[-1000:]!r}")
         print("::warning::BLOCKED full DD after 22 SQL and both completion bindings", sorted(remaining), marker.decode())

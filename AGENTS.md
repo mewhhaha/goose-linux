@@ -4,6 +4,7 @@ Plan each change at two horizons. Record the immediate deliverable and the
 long-term interface, together with the test that permits the next step.
 
 * **Near term** — maintain a reproducible Linux x64 build and syscall contract.
+  Require single-rounding fma and fmaf against stock libm in both profiles. Keep the portable integer path as a reference for future CPU specialization.
   Exercise temporary DD package replacement and isolated interpreter and native requests with poll, worker cancellation,
   wakeups and bounded teardown. Test stable read-only and writable pager handles and byte-range locks against stock SQLite.
   Verify shared-region growth, bounded copies, lifetime and barriers against a live stock WAL index.
