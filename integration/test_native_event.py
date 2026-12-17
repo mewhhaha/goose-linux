@@ -54,7 +54,7 @@ def probe(elf, source):
         print("epoch trap, stale messages, console, clock, UUID and clean reuse", flush=True)
 
 
-def disconnect(elf, source):
+def disconnect(elf, source, *, workers=2):
     # The guest logs from inside /spin. Wait for that import to execute
     # before resetting the connection, with ample time before the deadline.
     def wait_for(token, count):
@@ -93,7 +93,7 @@ def disconnect(elf, source):
         log.seek(0)
         lines = log.read().splitlines()
         assert stats[0].cancelled == ROUNDS
-        assert len(samples[0]) == 2 and all(s.keys() == samples[0].keys() for s in samples)
+        assert len(samples[0]) == workers and all(s.keys() == samples[0].keys() for s in samples)
         for pid in samples[0]:
             fds, maps, rx, rss = zip(*(sample[pid] for sample in samples))
             assert len(set(fds)) == len(set(rx)) == 1 and max(maps)-min(maps) <= 2

@@ -75,9 +75,9 @@ def verify(server, control, oracle, *, transition=live_dd.exchange, workers=2, i
     assert phases == ["start","replace","after-cut","restart","rollback","recovered"], phases
 
 
-def main(checkout, oracle):
+def main(checkout, oracle, *, core):
     def select(ev, src):
-        return generation.install(test_routes.build(src,native=True,committed=True),committed=True)
+        return generation.install(test_routes.build(src,native=True,committed=True),committed=True,core=core)
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -86,16 +86,16 @@ def main(checkout, oracle):
         sql = owner.build(control,checkout)
         elf = compile_and_audit(work,event=True,event_stage=select)
         subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
-                        "gate",Path(__file__).resolve(),"--oracle",elf,sql,oracle.resolve()],
+                        "gate",Path(__file__).resolve(),"--oracle",elf,sql,oracle.resolve(),str(1 if core else 2)],
                        cwd=control,timeout=180,check=True)
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions required")
-    if len(sys.argv) == 5 and sys.argv[1] == "--oracle":
-        verify(*map(Path,sys.argv[2:]))
-    elif len(sys.argv) == 3:
-        main(Path(sys.argv[1]),Path(sys.argv[2]))
+    if len(sys.argv) == 6 and sys.argv[1] == "--oracle" and sys.argv[5] in ("1","2"):
+        verify(*map(Path,sys.argv[2:5]),workers=int(sys.argv[5]))
+    elif len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[1] == "--core"):
+        main(Path(sys.argv[-2]),Path(sys.argv[-1]),core=len(sys.argv)==4)
     else:
-        raise SystemExit("REQUIRED usage: test_persistent.py ../goose-sqlite /path/to/stock/dd_server")
+        raise SystemExit("REQUIRED usage: test_persistent.py [--core] ../goose-sqlite /path/to/stock/dd_server")

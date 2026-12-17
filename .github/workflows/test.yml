@@ -31,6 +31,7 @@ jobs:
       - run: python3 integration/test_native_dd.py
       - run: python3 integration/test_native_bridge.py
       - run: python3 integration/test_native_event.py
+      - run: python3 integration/test_core_owner.py
       - run: python3 tests/test_native.py
       - name: Record private compatibility gate
         run: echo '::notice::L12, L14 and L18 NOT RUN here. Requires a separate private goose-sqlite checkout. See SPEC.md.'
@@ -80,12 +81,13 @@ jobs:
           if python3 integration/test_persistent.py >persistent.log 2>&1; then exit 1; fi
           grep -F "REQUIRED usage" persistent.log
           case "$GOOSE_REQUIRE_DD_HANDOFF" in
-            0) echo '::notice::L26, L38, L40, L43 and L45 NOT RUN. Requires pinned stock DD and private goose-sqlite.' ;;
+            0) echo '::notice::L26, L38, L40, L43, L45 and L47 persistence NOT RUN. Requires pinned stock DD and private goose-sqlite.' ;;
             1)
               python3 integration/test_handoff.py "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_STOCK_DD:?stock DD required}"
               python3 integration/test_generation.py "$GOOSE_SQLITE" "$GOOSE_STOCK_DD"
               python3 integration/test_control_owner.py "$GOOSE_SQLITE" "$GOOSE_STOCK_DD"
               python3 integration/test_persistent.py "$GOOSE_SQLITE" "$GOOSE_STOCK_DD"
+              python3 integration/test_persistent.py --core "$GOOSE_SQLITE" "$GOOSE_STOCK_DD"
               ;;
             *) exit 1 ;;
           esac

@@ -1422,3 +1422,40 @@ have forked. L37 cannot register this owner as a global pointer resolver.
 The next gate must bind acquisition in the destination executor, including
 cache eviction, late cold loads and overlapping core lanes. Continue to
 reject full release at env.dd_guest_reset until that path is verified.
+
+## L47 — multiplexed native turns on the DD core inbox
+
+Run `python3 integration/test_core_owner.py` under both profiles. Use
+the L43 paths with `python3 integration/test_persistent.py --core`
+for the private persistence gate. GOOSE_REQUIRE_DD_HANDOFF=1 requires
+both the original and multiplexed versions. Test only a Linux x64
+generation with immutable compiled modules before fork. The serving
+executor resolves each new key after dequeue. The event loop never
+enqueues an address or store ID. Its sync validator stays separate.
+
+Select the pinned script_core, native_turn, core_send, core_receive,
+suspension and resumption functions. Two public lanes share one inbox
+and one process. A lane retains its own instance, epoch and outstanding
+turn. A valid yield returns the executor permit. A resume has to match
+the parked stamp. Reject an eviction with an old stamp or during a
+suspension. Release the old instance before opening another key on that
+lane. On generation exit close remaining instances, join and retire
+templates. No worker may retain the management or listener socket.
+
+Hold a real eight-chunk HTTP response while the other lane alternates
+two compiled programs for 40 requests. Require one worker, 41 opens and
+41 closes, exactly 39 rejected stale evictions and the original body
+through the final byte. Bound descriptor, executable mapping, total
+mapping and RSS drift as in L31. Repeat L46 isolation, interruption,
+20 CPU resets, 1280 follow-up requests, stale messages and mixed traffic.
+Both profiles passed, including all six L43 restore phases with one
+worker. The -O2 mixed run observed 24.48 ms held-client p95 and 17.62 ms
+after reset under concurrent builds. Keep performance separate from
+functional success. The original two-process path remains available.
+
+The selector admits HTTP, timer and stream operations. Storage borrows,
+mutable cache fills after fork, worker loss during a borrowed transaction
+and the full admin path remain unverified. Replacing a generation is
+currently the only supported way to install new code on these cores.
+The release diagnostic stays fail-closed until full DD can guarantee
+the same ownership contract for a previously unseen deployment.

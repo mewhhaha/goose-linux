@@ -2,10 +2,16 @@
 from event_loop import HERE, cut, replace
 
 
-def install(entry, *, committed=False):
+def install(entry, *, committed=False, core=False):
+    if core:
+        import core_owner
+        core_owner.install(entry.parent, entry)
     s = entry.read_text()
     s = replace(s, "fn main() {", "fn serve_generation(control: i64) {")
     # Close authority descriptors in validation, Scriptw and codec workers.
+    if core:
+        marker = "thread_fn script_core(core: i64, pin: i64) {"
+        s = replace(s, marker, marker+"\n    close_management();")
     for name in ["script_thread", "stream_worker"]:
         marker = f"thread_fn {name}(lane: i64) {{"
         if name == "script_thread" or marker in s:

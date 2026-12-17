@@ -208,3 +208,7 @@ The full DD executable gate remains separate.
 [Native guest isolation](SPEC.md#l46--native-guest-ownership-dirty-tails-and-request-isolation)
 covers reset, snapshot restore and dirty regrowth in the staged event
 loop. Full DD worker ownership remains an open integration gate.
+
+[Shared core](SPEC.md#l47--multiplexed-native-turns-on-the-dd-core-inbox)
+tests two DD lanes on one native executor. Pass `--core` before the L43
+paths to include first deployment, recovery and rollback.
