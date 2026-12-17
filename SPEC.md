@@ -907,3 +907,22 @@ the real dd_guest_open, dd_guest_reset, dd_guest_step, dd_guest_bytes,
 dd_guest_interrupt and dd_guest_close lifetime contract before enabling
 that path. L29 adds no production imports and does not demonstrate shared
 threads, interruption inside a running native guest or a native DD server.
+
+## L30 — aborted integration runner cleanup
+
+Run `python3 integration/test_event.py` in both direct profiles. With a
+slow client reading a real bulk response, abort the Python driver while
+the server and both Scriptw workers are still running. Reap the group
+leader, require exactly two adopted worker exits, then run the L24
+suite normally. A successful server exit must leave **zero** workers for
+the supervisor to collect. This distinguishes normal DD shutdown from
+emergency fixture cleanup.
+
+The Python harness scopes Linux child subreaper status to a fixture
+and waits only for its own new process group. This requires Linux
+PR_SET_CHILD_SUBREAPER and PR_GET_CHILD_SUBREAPER (3.4+), plus signal
+and wait access to the local group. The harness is a single supervisor,
+with no concurrent server launch on other threads. The prctl binding
+uses Python ctypes only in the test supervisor. It adds no imports to
+the candidate, whose separate traced build and ELF checks are unchanged.
+The supervisor cannot recover processes already adopted by PID 1.

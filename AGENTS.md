@@ -11,6 +11,7 @@ long-term interface, together with the test that permits the next step.
   Run DD executor deadlines in the host and test actual interpreter calls, owned Scriptw queue transfers, deadline interrupts, process-pool recovery and joins.
   Test bounded startup captures independently of steady-state queue limits in the real DD HTTPS transfer pool.
   Exercise TCP credit, deadlines and generation checks with real Scriptw workers.
+  Require clean worker joins after normal shutdown and bounded test supervision on assertion failures.
   Run DD public routing and the poll loop with the real compiler and suspended guest. Test persistent route selection separately.
   Compare offline control snapshots across real stock DD deployment and rollback. Keep live SQL execution in goose-sqlite.
   Check full SQL imports against the actual emitted module. Profile the restored guest before optimizing its execution boundary.

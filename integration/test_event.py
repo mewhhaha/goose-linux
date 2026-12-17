@@ -1,5 +1,6 @@
 """DD poll loop, connection pool, scheduler and suspended Scriptw guest."""
 from contextlib import contextmanager
+import ctypes
 from dataclasses import dataclass
 import http.client
 import os
@@ -66,9 +67,52 @@ class Stats:
 
 
 @contextmanager
-def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None):
-    with subprocess.Popen([elf, *(["--allow-files", ".", "--"] if cwd else []), str(count), str(deadline)], cwd=cwd, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=stderr, start_new_session=True) as p:
+def adopt_orphans():
+    # Test supervisor only. Linux reparents a killed process group's
+    # orphans to its nearest living subreaper. PID 1 in a container may
+    # never wait for them. Scope the flag to this single-threaded launcher.
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    prior = ctypes.c_int()
+    if prctl(37, ctypes.byref(prior), 0, 0, 0) or prctl(36, 1, 0, 0, 0):
+        raise OSError(ctypes.get_errno(), "child subreaper setup")
+    try:
+        yield
+    finally:
+        if prctl(36, prior.value, 0, 0, 0):
+            raise OSError(ctypes.get_errno(), "child subreaper restore")
+
+
+def drain_group(p):
+    # Never consume unrelated children. The leader must be reaped by
+    # Popen first, after which every remaining group member belongs here.
+    if p.poll() is None:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait(timeout=5)
+    deadline = time.monotonic() + 5
+    count = 0
+    while True:
+        try:
+            child, _ = os.waitpid(-p.pid, os.WNOHANG)
+        except ChildProcessError:
+            return count
+        if child:
+            count += 1
+            continue
+        if time.monotonic() >= deadline:
+            raise TimeoutError("worker group did not drain")
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        time.sleep(.01)
+
+
+@contextmanager
+def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None, reaped=None):
+    command = [elf, *(["--allow-files", ".", "--"] if cwd else []), str(count), str(deadline)]
+    with adopt_orphans(), subprocess.Popen(command, cwd=cwd, stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=stderr,
+                                            start_new_session=True) as p:
         try:
             p.stdin.write(source)
             p.stdin.close()
@@ -85,8 +129,10 @@ def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None):
             assert stats.served == count
             result.append(stats)
         finally:
-            if p.poll() is None:
-                os.killpg(p.pid, signal.SIGKILL)
+            abandoned = drain_group(p)
+            if reaped is not None:
+                reaped.append(abandoned)
+        assert not abandoned, ("server failed to join workers", abandoned)
 
 
 def request(port, path, encoding="identity", body=b"", host="fixture.example.com", slow=False):
@@ -117,7 +163,23 @@ def read(port, path, status=200, **kwargs):
         return r.read()
 
 
+def verify_abort(elf, source):
+    class Aborted(Exception):
+        pass
+
+    joined = []
+    try:
+        with server(elf, source, 2, reaped=joined) as (port, _):
+            with request(port, "bulk", body=BLOCK, slow=True) as sock, response(sock) as reply:
+                assert reply.read(1) == BLOCK[:1]
+                raise Aborted
+    except Aborted:
+        assert joined == [2], joined
+        print("aborted harness reaped server and both workers")
+
+
 def verify(elf, source):
+    verify_abort(elf, source)
     with server(elf, source, 10) as (port, result):
         assert read(port, "healthz") == b'{"ok":true}'
         read(port, "stream", 404, host="unknown.example.com")
