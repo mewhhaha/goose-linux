@@ -39,7 +39,10 @@ def build(work, checkout, src, *, control=False, revision=OWNER):
               'ddsql::allow_control_init = op == "init" || op == "start-save";')
     # Keep the startup fixture out of the read and control selectors.
     # Its four capabilities are tied to a distinct storage invocation.
-    startup = trace[trace.index("fn startup("):trace.index("fn main()")]
+    # The standalone scoped-read probe belongs to the storage-only
+    # selector too. Never copy its diagnostic entry into the server.
+    start = "fn measured_read(" if "fn measured_read(" in trace else "fn startup("
+    startup = trace[trace.index(start):trace.index("fn main()")]
     capabilities = (*grants[:2],"ddsql::allow_control_init = true;","ddsql::allow_storage_init = true;")
     if [startup.count(g) for g in capabilities] != [1,1,1,1] or trace.count("ddsql::allow_") != 12:
         raise ValueError("review storage grants")

@@ -47,7 +47,7 @@ def imports(module, missing):
 
 # Keep the exact L70 control in sql_registration. The ordinary paired
 # server uses the indexed owner. Historical negative controls stay pinned.
-INDEXED = "5ab7253a885fa558ccffdbe3e0266fe5be3ace5f"
+INDEXED = "d35ccaf28bb5f0067330e368a38f4ed31eb6a8a6"
 
 
 def check(args, revision, save=None):
@@ -78,6 +78,9 @@ def check(args, revision, save=None):
             import live_registered
             (work/"persistent-test").touch()
             live_registered.install(tree)
+            if revision == INDEXED:
+                import read_cost
+                read_cost.install_scope(tree)
             if exercise:
                 http_registration.wire_store(work,tree)
             live_registered.watch_sql(tree)

@@ -2421,7 +2421,7 @@ storage access. No other platform is qualified by this test.
 
 ## L73 — DD late cursor and large Memory reads
 
-Ordinary full registration now uses goose-sqlite
+At L73 ordinary full registration used goose-sqlite
 5ab7253a885fa558ccffdbe3e0266fe5be3ace5f. Keep the DD, codec and HTTP
 archives fixed at the L70 tuple. With the README read-cost flag, use the
 same Linux checkout to build and exercise both L70 and this indexed
@@ -2578,3 +2578,24 @@ stock storage inspection and clean shutdown. Test-only PID reporting
 requires --test-launcher. No simultaneous loss of both templates, startup
 loss, hung-process detection, loop crash recovery or migration of client
 sockets between loops is covered. This is Linux x86-64 process supervision.
+
+## L77 — Separate scoped and ordinary DD read costs
+
+Use SQLite d35ccaf28bb5f0067330e368a38f4ed31eb6a8a6 for the ordinary
+paired registration and keep the L70 control. Run the L73 matched
+workflow. Each server starts fresh on a copy of the fixture. Time the
+first route after health readiness once, then the warm distribution
+described in L73. Do not infer cold disk or compile latency. Use a
+different launch to measure first and warm base and WAL reads with
+strace. Include negative controls with explicit HTTP status.
+
+On the same indexed executable compare an extra --test-scoped-list
+series. The first list opens shards normally. When all 32 handles exist,
+begin_reads and end_reads surround exactly one synchronous DD list,
+including release on a failed list. Never hold reader marks between
+requests or through suspension. A failed scope cannot fall back to
+success. Expect identical first I/O and warm base reads, 32 full WAL
+validations plus ten 32-byte header checks instead of 42 validations.
+This selector does not change ordinary DD behavior. The 1344-byte
+standalone measurement under a continuous mark is a different lifetime.
+Memory callbacks and compact shards retain L74's explicit blocked status.

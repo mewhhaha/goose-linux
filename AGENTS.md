@@ -151,3 +151,7 @@ ownership. Never trade read consistency for a timing or byte budget.
 Keep the single family-wide transfer credit and exact joins when replacing
 a failed launcher. Prove liveness on existing client connections and keep
 the clean fork boundary free of databases, listeners and client sockets.
+
+Compare L77 ordinary and synchronous scoped reads separately. Keep the
+L70 control fixed. Hand off compact tree correctness and snapshot queries
+to the SQLite provider. Do not retain marks across a yield or request.

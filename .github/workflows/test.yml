@@ -122,13 +122,13 @@ jobs:
           if python3 integration/full_dd_native.py . . --https . --read-cost missing >reads.log 2>&1; then exit 1; fi
           grep -F 'requires --persist --deployment' reads.log
           case "${GOOSE_REQUIRE_DD_READS:-0}" in
-            0) echo '::notice::L73 matched stock DD reads NOT RUN.' ;;
+            0) echo '::notice::L73, L74 and L77 matched stock DD reads NOT RUN.' ;;
             1) test "$GOOSE_REQUIRE_DD_HTTPS" = 1
                test -f "${GOOSE_STOCK_DD:?pinned stock DD required}" ;;
             *) exit 1 ;;
           esac
           case "$GOOSE_REQUIRE_DD_HTTPS" in
-            0) echo '::notice::L54 through L72 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
+            0) echo '::notice::L54 through L72 and L76 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
             1)
               set -- "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" --https "${GOOSE_HTTPS:?private checkout required}"
               python3 integration/full_dd_native.py "$@" --sockets

@@ -248,7 +248,7 @@ supervisor replaces that dispatcher without replay. The gate also exercises
 eight idle replacements and checks continued service on other connections.
 Single-key KV failures check prior or published storage before reuse.
 Unknown outcomes quarantine the shard. See L69 in SPEC.md.
-A cold launcher replenishes four SQL lanes and two reserves. Non-memoized
+An active launcher with a clean backup replenishes four SQL lanes and two reserves. Non-memoized
 operations fail when every lane is unavailable. Other shared queue owners
 remain fail-stop. See the L72 process and capacity limits in SPEC.md.
 Private rotation defers one control request while public Scriptw clients
@@ -257,17 +257,18 @@ fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`
 only for that control or the SQL-only case.
 
-See L73 in SPEC.md for current provider pins and L70 for the control. The Linux-owned ordinary
+See L77 in SPEC.md for current provider pins and L70 for the control. The Linux-owned ordinary
 deployment client consumes the signed provider APIs from those archives.
 
 ### Matched DD read costs
 
 Add `--read-cost /absolute/path/to/stock/dd_server` to the registered
 `--persist --deployment` command. The stock executable must match the
-digest in integration/test_handoff.py. This rebuilds both L70 and L73,
+digest in integration/test_handoff.py. This rebuilds both L70 and L77,
 checks each unchanged signed server and runs the disposable local
 #83 and #84 read fixtures. Run each direct profile. The test reports
-p50 and p95 separately from traced base and WAL reads. Read the HTTP
+the first route, warm p50 and p95 separately from traced base and WAL
+reads. The extra scoped list series is an explicit test-only selector. Read the HTTP
 status first. Timings for the explicit 500 controls measure only errors.
 
 To require this test in the registered workflow set

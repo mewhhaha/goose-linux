@@ -124,8 +124,28 @@ def pinned(db,frames):
         check()
 
 
+def install_scope(src):
+    """Opt-in coverage for a single synchronous list, never across requests."""
+    from event_loop import replace
+    worker = src/"dd_worker.goose"
+    call = "state_kv_list_json(g_storage, w[..], b[..], prefix[..], limit, cursor[..], out)"
+    text = replace(worker.read_text(), "        if !"+call+" {", """        var scoped = test_read_scope;
+        for id in g_storage.shard_dbs {
+            if id < 0 { scoped = false; break; }
+        }
+        if scoped && !ddsql::begin_reads() { reply.kind = VK_NULL; return; }
+        let listed = """+call+""";
+        let released = if scoped { ddsql::end_reads() } else { true };
+        if !listed || !released {""")
+    worker.write_text("import sqlite.sql_abi;\nvar test_read_scope: bool = false;\n"+text)
+    server = src/"dd_server.goose"
+    server.write_text(replace(server.read_text(),'        if s == "--test-launcher"',
+                       '''        if s == "--test-scoped-list" { test_read_scope = true; }
+        else if s == "--test-launcher"'''))
+
+
 @contextmanager
-def serve(binary,root,reference,trace):
+def serve(binary,root,reference,trace,scoped=False):
     public,private = free_port(),free_port()
     while public == private:
         private = free_port()
@@ -133,6 +153,9 @@ def serve(binary,root,reference,trace):
     args.extend(["--bind-public-addr",f"127.0.0.1:{public}","--bind-private-addr",f"127.0.0.1:{private}",
                  "--private-token",secrets.token_hex(24),"--data-dir",str(root) if reference else "",
                  "--public-base-domain","example.com"])
+    if scoped:
+        assert not reference
+        args.append("--test-scoped-list")
     if trace:
         args = ["/usr/bin/strace","-qq","-ff","-yy","-s","0","-e","trace=pread64,read","-o",trace/"calls",*args]
     env = {"DD_SCRIPTW_NATIVE":"0","PATH":os.environ["PATH"]} if reference else {}
@@ -171,7 +194,7 @@ def offsets(folder):
     return marks
 
 
-def run(root,exe,reference,mode,size,files,frames,trace,n):
+def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False):
     with tempfile.TemporaryDirectory() as tmp:
         if trace:
             trace = Path(tmp)/"trace"
@@ -183,8 +206,15 @@ def run(root,exe,reference,mode,size,files,frames,trace,n):
         with ExitStack() as servers, ExitStack() as stack:
             for file in files:
                 stack.enter_context(pinned(data/"state"/file,frames))
-            port = servers.enter_context(serve(exe,data,reference,trace))
-            warm = [call(port,route) for route in ("read","prev")]
+            port = servers.enter_context(serve(exe,data,reference,trace,scoped))
+            if trace:
+                start_io = offsets(trace)
+            start = time.perf_counter_ns()
+            cold = call(port,"read")
+            cold_ms = round((time.perf_counter_ns()-start)/1e6,3)
+            if trace:
+                cold_counts = io_counts(trace,start_io)
+            warm = [cold,call(port,"prev")]
             if trace:
                 before = offsets(trace)
             samples = []
@@ -210,12 +240,15 @@ def run(root,exe,reference,mode,size,files,frames,trace,n):
                     first = status
                 assert first == status
             if trace:
-                records = []
-                for log,end in offsets(trace).items():
-                    records.extend(log.read_bytes()[before.get(log,0):end].splitlines())
+                return status,io_counts(trace,before),cold_counts
     samples.sort()
-    if not trace:
-        return status,[round(samples[ceil(p*n)-1],3) for p in (.5,.95)]
+    return status,[round(samples[ceil(p*n)-1],3) for p in (.5,.95)],cold_ms
+
+
+def io_counts(trace,before):
+    records = []
+    for log,end in offsets(trace).items():
+        records.extend(log.read_bytes()[before.get(log,0):end].splitlines())
     counts = [0,0,0,0]
     for line in records:
         match = re.search(rb'(?:pread64|read)\(\d+<[^>]+/state/shard-\d+\.db(-wal)?>',line)
@@ -227,7 +260,7 @@ def run(root,exe,reference,mode,size,files,frames,trace,n):
             index = 2 if match[1] else 0
             counts[index] += 1
             counts[index+1] += amount
-    return status,counts
+    return counts
 
 
 def series(stock_dd,builds,modes):
@@ -237,21 +270,29 @@ def series(stock_dd,builds,modes):
             root = Path(tmp)
             files = prepare(root,stock_dd,mode,size)
             for frames in (1,33):
+                ordinary = None
                 for label,elf in [("stock",stock_dd),*builds]:
+                    if label=="scoped" and mode!="list":
+                        continue
                     args = (root,elf,label=="stock",mode,size,files,frames)
-                    status,latency = run(*args,None,31)
-                    traced,counts = run(*args,True,4)
+                    status,latency,cold = run(*args,None,31,label=="scoped")
+                    traced,counts,initial = run(*args,True,4,label=="scoped")
                     assert traced==status
                     # Separate negative controls from comparable latency.
-                    supported = label=="stock" or size==10 or (label=="indexed" and mode in ("list","point"))
+                    supported = label in ("stock","scoped") or size==10 or (label=="indexed" and mode in ("list","point"))
                     assert status == (200 if supported else 500),(mode,label,status)
                     if label=="L70" and supported:
                         assert counts[1] == 4*12*4096 and counts[3] == 4*(32+4120*frames),counts
                     if label=="indexed" and supported:
+                        ordinary = initial,counts[:2]
                         statements = 42 if mode=="list" else 1
                         assert counts[1] > 0 and counts[1] <= 4*4096*(300 if mode=="list" else 16), counts
                         assert counts[3] == 4*statements*(32+4120*frames), counts
-                    print(mode,size,frames,label,"HTTP",status,"p50/p95 ms" if supported else "BLOCKED error p50/p95 ms",latency,
+                    if label=="scoped":
+                        assert ordinary == (initial,counts[:2]), (ordinary,initial,counts)
+                        assert 0 < counts[1] <= 4*4096*300, counts
+                        assert counts[3] == 4*(32*(32+4120*frames)+10*32), counts
+                    print(mode,size,frames,label,"HTTP",status,"first ms",cold,"first base/WAL calls/bytes",initial,"p50/p95 ms" if supported else "BLOCKED error p50/p95 ms",latency,
                           "base calls/bytes, WAL calls/bytes per request",[v/4 for v in counts],flush=True)
 
 
@@ -262,5 +303,5 @@ if __name__ == "__main__":
         raise SystemExit("requires pinned stock SQLite")
     stock_dd,control,indexed = map(Path,sys.argv[1:])
     print("::warning::L73 requires explicit 500 controls for compact split Memory roots and the default JS snapshot. These paths remain BLOCKED.")
-    series(stock_dd,[("L70",control),("indexed",indexed)],
+    series(stock_dd,[("L70",control),("indexed",indexed),("scoped",indexed)],
            [("point",10),("compact",1000),("point",1000),("default",1000),("list",100000)])
