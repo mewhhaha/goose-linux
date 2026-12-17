@@ -1,0 +1,41 @@
+diff --git a/integration/bench_reads.py b/integration/bench_reads.py
+index 26f561e..fdfec96 100644
+--- a/integration/bench_reads.py
++++ b/integration/bench_reads.py
+@@ -108,3 +108,3 @@ if __name__=="__main__":
+     build = commands.add_parser("build")
+-    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-timed"))
++    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-share","direct-timed"))
+     build.add_argument("--batched-sqlite",action="store_true",help="use the pinned experimental pager only in this benchmark")
+diff --git a/integration/full_dd_native.py b/integration/full_dd_native.py
+index 800a36c..a1470a0 100644
+--- a/integration/full_dd_native.py
++++ b/integration/full_dd_native.py
+@@ -90,3 +90,3 @@ def check(args, revision, save=None, *, read_build=None):
+                 read_cost.install_scope(tree)
+-                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-timed"):
++                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-share","direct-timed"):
+                     import js_strings
+@@ -95,2 +95,4 @@ def check(args, revision, save=None, *, read_build=None):
+                         js_strings.direct(tree)
++                        if read_build.variant == "direct-share":
++                            js_strings.share(tree)
+                 if read_build is not None and read_build.variant in ("timed","timed-before","direct-timed"):
+diff --git a/integration/js_strings.py b/integration/js_strings.py
+index e96cd9c..9b6dd97 100644
+--- a/integration/js_strings.py
++++ b/integration/js_strings.py
+@@ -156 +156,13 @@ fn json_member_name(es: Es&, p: JsonP&) -> i64, bool {
+     lib.write_text(code[:a]+obj+code[b:])
++
++def share(src):
++    """Use DD's own substring ownership for whole, unescaped spans."""
++    lib = src/"es_lib2.goose"
++    code = replace(lib.read_text(),"        // Use offsets across arena growth. The source ends before origin.", """        if es.units.len == origin && end < len && es.units[input+end] == 34 && !es.loading_prelude && !es.gc_host {
++            // The whole span has been scanned for controls and escapes.
++            // str_slice follows the normal managed-result protocol here.
++            p.pos = end+1;
++            return str_slice(es,p.s,begin,end),true;
++        }
++        // Use offsets across arena growth. The source ends before origin.""")
++    lib.write_text(code)

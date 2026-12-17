@@ -43,7 +43,10 @@ Use Linux `5585da9c391631fe643a1dbf9477ea322d603903` with the
 The [full results](L84.tsv) include one-frame trials, point and list
 reads, small fixtures and separately traced I/O. The [instrumented
 timings](L84-snapshot.tsv) separate guest decoding, SQL and delivery.
-These timings overlap and come from separate builds.
+These timings overlap and come from separate builds. [Sharing decoded
+substrings](SPEC.md#l85--shared-substring-trial-rejected) lost to L84 on
+release p95 in both [follow-up runs](L85.tsv). The staged decoder keeps
+its own storage.
 
 ### L83 · Original storage comparison
 

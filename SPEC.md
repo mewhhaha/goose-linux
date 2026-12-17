@@ -3125,3 +3125,39 @@ Clean archives of 5585da9 passed the Linux loopback tests, ELF/build
 audit and DD package/deploy/serve smoke tests locally in both direct
 profiles. These are targeted checks in addition to the staged comparisons,
 not a new full release qualification.
+
+## L85 — Shared substring trial, rejected
+
+On a disposable copy of `06258d05dfb704c41419c38b22b0abcf0155b56c`
+use git apply with [the experiment](docs/experiments/text-sharing.diff).
+The patch adds a performance-only selector. Follow the L84 recipe in
+each profile using variants direct and direct-share. Pass direct first
+and direct-share second to the runner, once with --nearby (A) and once
+with --frames 33 (B). Both compare stock DD on the same fixtures.
+Repeat the stock memory_contract.py check on direct-share as well.
+
+After validating an entire ordinary span through its closing quote,
+the trial asks DD's own str_slice to share the source text. Keep the
+original paths for escapes, negative wire IDs, host GC and prelude
+loading. Only try to share if no earlier segment of this string has
+been emitted. No change to the UTF-8 conversion, syntax checks, parser
+visibility, rows requested or snapshot delivered. The extra branch and
+shared lifetime do not justify a change without measured benefits.
+
+The [full results](L85.tsv) label L84 before and the trial candidate.
+Each figure below shows **trial / L84 / stock DD**, for 93 warm
+1000-field requests per arm. The CPU pairs, storage oracle and pins
+match L84. Other local builds overlapped on a shared host.
+
+| Build | Run | p50 (ms) | p95 (ms) | Sequential req/s |
+|---|---|---:|---:|---:|
+| `-O0` | A | 13.037 / 13.591 / 6.458 | 23.06 / 20.592 / 9.1 | 72.17 / 72.03 / 162.02 |
+| `-O0` | B | 12.205 / 14.388 / 5.796 | 23.809 / 22.203 / 10.084 | 67.94 / 67.34 / 161.32 |
+| `-O2` | A | 10.739 / 10.1 / 4.542 | 17.788 / 14.007 / 9.018 | 86.78 / 91.63 / 137.63 |
+| `-O2` | B | 12.881 / 13.386 / 8.46 | 23.944 / 21.188 / 22.044 | 69.98 / 72.03 / 87.99 |
+
+Both release runs lost to L84 on p95 and throughput. At 997 fields,
+release p95 rose from 22.469 to 24.232 ms. Keep the original L84 staging
+and pursue the VM and SQL costs separately. Both profiles passed the
+stock Memory and JSON contract on the trial variant. This limited check
+does not qualify substring lifetime under all VM garbage collections.

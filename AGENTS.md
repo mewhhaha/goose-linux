@@ -192,3 +192,9 @@ For L84 keep JSON and UTF-8 behavior observable to the JS caller, test
 small and large snapshots, and compare the same pager across both builds.
 The staged parser belongs in DD only after separate authorization and full
 VM validation. Prefer a single upstream grammar over any long-lived fork.
+
+Keep L84 as the staged comparison. L85 sharing increased 1000-field
+tail latency in both profiles. Next separate VM object construction
+from string decoding using the same snapshots. Preserve full parse,
+GC, reviver and property behavior. Coordinate SQL row costs with the
+provider and let DD own adoption of any interpreter changes.
