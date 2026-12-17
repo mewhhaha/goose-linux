@@ -146,3 +146,32 @@ notification functions. The next unresolved import is
 `env.gs_mul_add(f64, f64, f64) -> f64`. Any drift fails the diagnostic. DD's control
 schema, publication transactions and recovery still need behavioral
 coverage with the same owner before enabling live persistent deployments.
+
+## Control database handoff
+
+L40 uses the same SQL registration as L36. The owner at f47ab55 opens
+a live stock WAL through sql_open. DD's dd_db_open first executes
+`PRAGMA journal_mode=WAL`. Prepare succeeds, but sql_next returns -1.
+The Plan.Wal read path in sqlite/sql_owner.goose requires a state
+shard layout. A DD control database has a different schema. Generalize
+WAL-mode reporting for verified control images while retaining the
+state-shard checks for Memory, floor, checkpoint and KV operations.
+
+The following operations remain unsupported even after an isolated
+raw open. The harness extracts their exact SQL from pinned dd_storage.
+The consumer also needs a deployment insert with **ten** parameters.
+Review the owner's seven-parameter storage before enabling this path.
+
+| DD entry | Required behavior |
+|---|---|
+| init_control_schema | Create or validate deployments, active_deployments and deploy_tokens |
+| ctrl_save_deployment | Atomically insert deployment history and upsert its active pointer, with rollback on error |
+| ctrl_rollback | Check the deployment ID and worker pair, then update only that worker's pointer |
+| ctrl_load_active_deployments | Left join active pointers to history and deliver nine typed columns, including nulls |
+
+Do not remove the active-ID check, substitute successful no-ops, or
+route around the owner through the immutable backup reader. The final
+consumer must handle empty database creation, WAL recovery, interruption
+before commit, commit before response and restart from committed state.
+Full DD path resolution also needs a safe directory capability for
+nested storage paths. L40 tests a single basename in a preopened directory.

@@ -15,7 +15,7 @@ from audit import check_trace, static_elf
 OWNER = "f47ab55020ef2db6bbd4a56a2eca4346291d6ba7"
 
 
-def build(work, checkout, src):
+def build(work, checkout, src, *, instrument=None):
     data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
                                     "tests/dd/sql_trace.goose", "tests/dd/points.goose",
                                     "scripts/dd_relocate.py", "vendor/dd-abi",
@@ -25,12 +25,16 @@ def build(work, checkout, src):
     catalog = dd.ROOT/"integration/sql_abi.tsv"
     if catalog.read_bytes() != (work/"vendor/dd-abi/sql_abi.tsv").read_bytes():
         raise ValueError("memory64 ABI mismatch")
-    # No mode of this staged consumer may opt in to SQL writes.
+    # Remove every upstream write opt-in. Only the separate control
+    # diagnostic may request a writer on its fixed disposable filename.
     fixture = work/"tests/dd/sql_trace.goose"
     trace = fixture.read_text()
     if trace.count("ddsql::allow_writes = true;") != 2 or trace.count("ddsql::allow_checkpoints = true;") != 1:
         raise ValueError("review owner write policy")
-    fixture.write_text(trace.replace("ddsql::allow_writes = true;", "").replace("ddsql::allow_checkpoints = true;", ""))
+    trace = trace.replace("ddsql::allow_writes = true;", "").replace("ddsql::allow_checkpoints = true;", "")
+    if instrument is not None:
+        trace = instrument(src, trace)
+    fixture.write_text(trace)
     # The sibling owns SQL, signature checks and intrinsic lowering. Supply
     # this checkout's pager sources, tools and Linux runner to that build.
     (work/"vendor/goose-linux").symlink_to(dd.ROOT)

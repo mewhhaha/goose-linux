@@ -194,3 +194,7 @@ mixed-load checks. See L31 in SPEC.md for the opt-in scope and measurements.
 [Live replacement and rollback](SPEC.md#l38--live-replacement-and-rollback-on-one-dd-listener)
 use a single inherited listener with a native process per DD generation.
 The private test requires a separate stock control oracle.
+
+[The control database gate](SPEC.md#l40--dd-control-database-publication-and-recovery-gate)
+separates stock DD publication and restart from the blocked Goose SQL
+owner. Run it without `--check-blocker` for the strict release result.

@@ -1207,3 +1207,37 @@ and signal requires separate worker-death supervision. An eventfd cannot
 make those two operations atomic. The current process pools fail closed
 on observed worker loss. Shared-thread lifetime and crash recovery across
 durable activation remain separate requirements.
+
+## L40 — DD control database publication and recovery gate
+
+Run with the L26 stock binary and L36 owner checkout. Use both direct
+AOT profiles. The release invocation below must currently fail.
+
+```sh
+GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_control_owner.py \
+  ../goose-sqlite /path/to/stock/dd_server
+```
+
+Only `--check-blocker` accepts the exact known failure. Paired CI runs
+that diagnostic with `GOOSE_REQUIRE_DD_HANDOFF=1`. Missing required
+paths fail. Ordinary hosted CI verifies missing-input rejection and
+reports the paired test as unavailable.
+
+Stock DD publishes two Scriptw versions into a disposable directory and
+serves the replacement. After it stops, keep a real stock WAL connection
+open. Run the audited 22-binding ELF in two fresh processes. This test
+alone grants the sibling's write opt-in on a fixed disposable control.db.
+The server and general registration remain read-only. Require unchanged
+main and WAL bytes, an intact active ID, stock integrity_check, a stock
+restart serving the replacement, rollback and another stock restart
+serving the original. These positive results belong to the oracle.
+
+At f47ab55 the candidate rejects DD open. Require an independently
+opened raw connection to prepare the journal pragma successfully and
+fail on step. On fresh owners run the exact schema, load, rollback and
+save functions as isolated diagnostics. Verify all seven control
+statements fail prepare while two supported pragmas still execute.
+See [the SQLite handoff](SQL_ABI.md#control-database-handoff).
+A passing diagnostic leaves L40 blocked. Replace the diagnostic when
+behavior changes. Require the actual committed deployment ID to survive
+restart before using it to drive L38 activation.
