@@ -54,11 +54,12 @@ jobs:
           if python3 integration/test_sql_owner.py >owner.log 2>&1; then exit 1; fi
           grep -F "REQUIRED usage" owner.log
           case "$GOOSE_REQUIRE_SQLITE" in
-            0) echo '::notice::L25, L33 and L36 NOT RUN. Requires a private goose-sqlite checkout.' ;;
+            0) echo '::notice::L25, L33, L36 and L37 NOT RUN. Requires a private goose-sqlite checkout.' ;;
             1)
               python3 integration/test_routes.py "${GOOSE_SQLITE:?private checkout required}"
               python3 integration/test_native_routes.py "$GOOSE_SQLITE"
               python3 integration/test_sql_owner.py "$GOOSE_SQLITE"
+              python3 integration/full_dd_owner.py --check-blocker "$GOOSE_SQLITE"
               ;;
             *) exit 1 ;;
           esac

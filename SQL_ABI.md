@@ -117,3 +117,26 @@ paths unavailable. The eight unbound imports are enumerated by
 ownership and contention gate before inclusion here. Next coordinate
 observer invalidation and snapshot lifetime with the SQL owner. L23
 continues to check the original full server independently.
+
+## L37 — remaining full-server imports
+
+Run `python3 integration/full_dd_owner.py ../goose-sqlite` for the strict
+release gate. It currently exits nonzero. The paired CI diagnostic uses
+`--check-blocker` and requires the precise failure below. The L23 raw
+build remains unchanged.
+
+Stage the L36 typed forwarders in DD's full prepared Scriptw tree. The
+goosew memory64 module now has eight remaining SQL imports. Verify each
+signature and require the first unresolved native import to be
+`env.dd_db_checkpoint(i64) -> i64`. Both profiles produced this result.
+A new blocker, a missing Wasm module or any purported complete ELF fails
+the diagnostic. The other seven SQL functions are sql_observer,
+sql_pending_write, sql_memory_pending, sql_memory_pinned,
+sql_memory_try_pin, sql_memory_unpin and sql_version.
+
+This covers declarations and binding reachability. L36's intrinsic
+lowering applies to its scoped module. The full server still needs
+address and copy lowering that handles the larger import set, the
+rest of the DD host surface, and real SQL semantics for all its queries.
+Solving a symbol mismatch alone cannot enable writes or observers.
+Coordinate real WAL checkpoint behavior with goose-sqlite first.
