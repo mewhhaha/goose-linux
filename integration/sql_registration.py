@@ -12,7 +12,7 @@ import dd
 sys.path.insert(0, str(dd.ROOT / 'tests'))
 from audit import check_trace, static_elf
 
-OWNER = "bb70d672885bd55ceb5158ea346c1ce320812e31"
+OWNER = "2bb7bbe4db518ec5ca0e2b5360866fad23d6e736"
 
 
 def build(work, checkout, src, *, control=False):
@@ -25,16 +25,17 @@ def build(work, checkout, src, *, control=False):
     catalog = dd.ROOT/"integration/sql_abi.tsv"
     if catalog.read_bytes() != (work/"vendor/dd-abi/sql_abi.tsv").read_bytes():
         raise ValueError("memory64 ABI mismatch")
-    # L36 and the full host stay read-only. Allow the two capabilities
-    # only inside the sibling's disposable deployment and reset-cut probes.
+    # L36 and the full host stay read-only. Allow control initialization
+    # only on explicit init/start-save and retain the two reset-cut grants.
     fixture = work/"tests/dd/sql_trace.goose"
     trace = fixture.read_text()
-    grants = ("ddsql::allow_writes = true;", "ddsql::allow_checkpoints = true;")
-    if [trace.count(g) for g in grants] != [4,3]:
+    grants = ("ddsql::allow_writes = true;", "ddsql::allow_checkpoints = true;",
+              'ddsql::allow_control_init = op == "init" || op == "start-save";')
+    if [trace.count(g) for g in grants] != [4,3,1]:
         raise ValueError("review owner write policy")
     cut = trace.index('    if argv.len == 4 && argv[1] == "disposable-write"')
     prefix, rest = trace[:cut], trace[cut:]
-    if [prefix.count(g) for g in grants] != [2,2]:
+    if [prefix.count(g) for g in grants] != [2,2,1]:
         raise ValueError("review control grants")
     for grant in grants:
         rest = rest.replace(grant,"")

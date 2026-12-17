@@ -1084,7 +1084,7 @@ queue to mutable address-space lifetime and is deliberately excluded.
 must contain both L25 and L36 pins. This is the synchronous DD statement
 contract with the real Goose SQLite provider, independent of L33's
 immutable backup loader. L36 includes the serialized observer reference
-from bb70d67 and tests Memory pin transitions. Writes and checkpoint
+from 2bb7bbe and tests Memory pin transitions. Writes and checkpoint
 authorization stay disabled.
 
 ## L37 — full-server read-owner link diagnostic
@@ -1211,7 +1211,7 @@ durable activation remain separate requirements.
 ## L40 — DD control database publication and recovery gate
 
 Run with the L26 stock binary and L36 checkout at SQLite
-bb70d672885bd55ceb5158ea346c1ce320812e31. Use both optimization profiles.
+2bb7bbe4db518ec5ca0e2b5360866fad23d6e736. Use both optimization profiles.
 
 ```sh
 GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_control_owner.py \
@@ -1222,8 +1222,9 @@ This positive test replaces the earlier control SQL rejection diagnostic.
 Paired CI runs L40 with `GOOSE_REQUIRE_DD_HANDOFF=1`. Ordinary hosted CI
 verifies missing-input rejection and reports the unavailable private gate.
 
-Stock DD provisions an existing bounded control.db and the first deployment.
-Stock SQLite makes the initial live WAL available after each last-close.
+Test both a stock-provisioned control.db and an empty preopened directory.
+Use Goose start-save for first creation and init after each stock last close.
+Require WAL mode, synchronous FULL and foreign keys. No stock priming write.
 Only in the disposable deployment and interrupted-reset branches grant
 write and checkpoint access. Keep general registration read-only.
 
@@ -1236,7 +1237,7 @@ require a busy checkpoint, then verify the new revision after release.
 Kill a checkpoint at half48. Require intact committed rows on fresh open,
 a successful truncate and a stock server restart serving the new program.
 Roll back through Goose, truncate and restart stock again. No success is
-inferred for empty database creation, device power loss, concurrent
+inferred for arbitrary database creation, device power loss, concurrent
 application writers, a general SQL engine or the full linked server.
 See [the SQLite handoff](SQL_ABI.md#control-database-handoff).
 
@@ -1338,8 +1339,8 @@ rollback. Check every retired child, worker count and listener ownership.
 Use the stock executable to verify both recovered versions independently.
 
 This is a composed test. A trusted Python controller serializes operations
-and passes private packets. Stock provisions the initial catalog, WAL
-and first deployment. Concurrent writers, arbitrary routes, externally
+and passes private packets. Goose creates the bounded control catalog,
+WAL and first deployment under L45. Concurrent writers, arbitrary routes, externally
 authenticated control, production crash reconciliation and full DD launch
 are outside this result. The strict L37 gate still fails on guest reset.
 
@@ -1371,3 +1372,16 @@ Active drain, file identity, non-loopback networking and full service
 startup remain separate. L37 now stages these same process, loopback TCP
 and completion bindings and rejects residual server POSIX imports except
 the separately verified CPU binding.
+
+## L45 — first deployment from an empty directory
+
+L36, L37, L40 and L43 now use the reviewed SQLite 2bb7bbe pin. Reuse
+their commands and paired CI requirements. Account for all eight grants
+and remove them all from the general read owner. Only the disposable
+control gate retains init and start-save, scoped to control.db. L40
+checks both existing and fresh catalogs. L43 starts with an empty data
+directory. Require the first deployment and nonempty WAL before the
+first independent SQLite connection. Rebuild sidecars with init after
+stock exits. Continue the same reader contention, cut, restart, rollback
+and native route tests. The provider owns provisioning and recovery.
+This gate does not create cache or shard catalogs or exercise power loss.

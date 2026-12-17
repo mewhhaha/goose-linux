@@ -1,4 +1,4 @@
-"""L40. A serialized Goose SQL owner publishes to a disposable stock catalog."""
+"""L40. A serialized Goose SQL owner publishes to a new and stock catalogs."""
 from contextlib import closing
 import json
 from pathlib import Path
@@ -20,7 +20,7 @@ RESTORE = """SELECT a.worker_name,d.deployment_id,d.source,d.config_json,d.asset
 
 
 def expected_frame(row):
-    data = bytearray(struct.pack("<II",1,9))
+    data = bytearray(struct.pack("<II",1,len(row)))
     for value in row:
         if value is None:
             data.append(0)
@@ -43,13 +43,11 @@ def interrupt(cmd, path):
             assert p.communicate(timeout=5) == (b"",b"") and p.returncode == -9
 
 
-def verify(elf, oracle, on_active=None):
+def verify(elf, oracle, on_active=None, *, fresh=True):
     cmd = [elf,"--allow-files",".","--"]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        with live_dd.stock(oracle, root, public_ready=True) as (port, path, post):
-            first = live_dd.deploy(post,"one")
-            assert live_dd.ev.read(port,"ok") == b"one"
+        path = root/"data/control.db"
         wal = Path(str(path)+"-wal")
 
         def run(op, key="", source="", name="fixture"):
@@ -57,6 +55,20 @@ def verify(elf, oracle, on_active=None):
                                cwd=path.parent,capture_output=True,timeout=12,env={})
             assert (p.returncode,p.stderr) == (0,b""), p
             return p.stdout
+
+        settings = b"".join(expected_frame((v,)) for v in ("wal",2,1))
+        if fresh:
+            path.parent.mkdir()
+            assert not list(path.parent.iterdir())
+            first = "initial"
+            assert run("start-save",first,live_dd.source("one")) == b"1\n"
+            assert path.is_file() and wal.stat().st_size > 32
+        else:
+            with live_dd.stock(oracle, root, public_ready=True) as (port, db_path, post):
+                assert path == db_path
+                first = live_dd.deploy(post,"one")
+                assert live_dd.ev.read(port,"ok") == b"one"
+            assert run("init") == settings
 
         def snapshot(db):
             return {table: db.execute(f"SELECT rowid,* FROM {table} ORDER BY rowid").fetchall()
@@ -87,10 +99,7 @@ def verify(elf, oracle, on_active=None):
         def provision(db):
             assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             db.execute("PRAGMA wal_autocheckpoint=0")
-            # Last stock close may have removed the WAL. Only the fixture
-            # provisions this existing catalog and its initial generation.
-            db.execute("UPDATE active_deployments SET updated_at_ms=updated_at_ms+1")
-            assert wal.stat().st_size > 32
+            assert wal.is_file()
 
         with closing(sqlite3.connect(path,isolation_level=None)) as db:
             provision(db)
@@ -112,6 +121,7 @@ def verify(elf, oracle, on_active=None):
             assert check(db,"candidate","two") == committed
         with live_dd.stock(oracle,root,public_ready=True) as (port,_,_):
             assert live_dd.ev.read(port,"ok") == b"two"
+        assert run("init") == settings
         with closing(sqlite3.connect(path,isolation_level=None)) as db:
             assert snapshot(db) == committed
             provision(db)
@@ -125,11 +135,12 @@ def verify(elf, oracle, on_active=None):
             assert run("checkpoint") == b"0\n" and wal.stat().st_size == 0
         with live_dd.stock(oracle,root,public_ready=True) as (port,_,_):
             assert live_dd.ev.read(port,"ok") == b"one"
+        assert run("init") == settings
         with closing(sqlite3.connect(path,isolation_level=None)) as db:
             assert snapshot(db) == rolled
             provision(db)
             check(db,first,"one","recovered")
-        print("Goose control commit, busy reader, interrupted reset, rollback and stock restart passed")
+        print("fresh" if fresh else "stock", "Goose control commit, busy reader, interrupted reset, rollback and stock restart passed")
 
 
 def build(work, checkout):
@@ -150,6 +161,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions required")
     if len(sys.argv) == 4 and sys.argv[1] == "--oracle":
+        verify(Path(sys.argv[2]),Path(sys.argv[3]),fresh=False)
         verify(Path(sys.argv[2]),Path(sys.argv[3]))
     elif len(sys.argv) == 3:
         main(Path(sys.argv[1]),Path(sys.argv[2]))

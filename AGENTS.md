@@ -16,7 +16,7 @@ long-term interface, together with the test that permits the next step.
   Run DD public routing and the poll loop with the real compiler and suspended guest. Test persistent route selection separately.
   Compare offline control snapshots across real stock DD deployment and rollback. Keep live SQL execution in goose-sqlite.
   Check full SQL imports against the actual emitted module. Profile the restored guest before optimizing its execution boundary.
-  Exercise the real Goose SQLite memory64 read owner on live stock WAL. Test observer invalidation under contention. Check all 22 signatures and serialized Memory pins. Keep server writes and checkpoint authorization off. Use the L40 writer only on disposable control catalogs. Preserve the original restore frame when moving committed routes into the event loop.
+  Exercise the real Goose SQLite memory64 read owner on live stock WAL. Test observer invalidation under contention. Check all 22 signatures and serialized Memory pins. Keep server writes and checkpoint authorization off. Use the L40 writer only on disposable control catalogs. Prove first creation without stock seeding and recover sidecars through the pinned provider. Preserve the original restore frame when moving committed routes into the event loop.
   Keep the eight DD interrupt words per generation. Check CPU masks from the kernel and require executor-local handle ownership before extending the guest ABI.
   Verify standalone signal ownership in the real DD poll loop. Keep process termination separate from request interrupts and generation drain.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.

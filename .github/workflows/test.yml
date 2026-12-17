@@ -80,7 +80,7 @@ jobs:
           if python3 integration/test_persistent.py >persistent.log 2>&1; then exit 1; fi
           grep -F "REQUIRED usage" persistent.log
           case "$GOOSE_REQUIRE_DD_HANDOFF" in
-            0) echo '::notice::L26, L38, L40 and L43 NOT RUN. Requires pinned stock DD and private goose-sqlite.' ;;
+            0) echo '::notice::L26, L38, L40, L43 and L45 NOT RUN. Requires pinned stock DD and private goose-sqlite.' ;;
             1)
               python3 integration/test_handoff.py "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_STOCK_DD:?stock DD required}"
               python3 integration/test_generation.py "$GOOSE_SQLITE" "$GOOSE_STOCK_DD"
