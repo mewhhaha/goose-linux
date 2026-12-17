@@ -185,3 +185,13 @@ and one expired continuation. The scheduler passes an observer token
 to the submitter. Only the expected Memory revision survives encoding
 of ScriptTask. The parent alone samples the observer and reads the
 shard. See [the live WAL test](SPEC.md#l49--suspended-kv-reads-and-deadline-isolation).
+
+## L50 — storage-aware owner registration
+
+The current pin is b7a3c7bb77750ef1b9fb60545cf27a4fcdf778b9.
+Archive scripts/dd_cache_stage.py and tests/dd/cache.goose with the
+existing provider. Review the four explicit startup grants and remove
+the disposable-storage entry together with its entire function before
+building the read and control selectors. Reject capability count drift.
+No L40 or worker path can inherit the combined storage grants. The DD
+cache and shard provisioning tests belong to the SQLite project.

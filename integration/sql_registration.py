@@ -12,12 +12,13 @@ import dd
 sys.path.insert(0, str(dd.ROOT / 'tests'))
 from audit import check_trace, static_elf
 
-OWNER = "2bb7bbe4db518ec5ca0e2b5360866fad23d6e736"
+OWNER = "b7a3c7bb77750ef1b9fb60545cf27a4fcdf778b9"
 
 
 def build(work, checkout, src, *, control=False):
     data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
                                     "tests/dd/sql_trace.goose", "tests/dd/points.goose",
+                                    "tests/dd/cache.goose", "scripts/dd_cache_stage.py",
                                     "scripts/dd_relocate.py", "vendor/dd-abi",
                                     "scripts/dd_link.py", "scripts/dd_observer.py", "scripts/reference.sh"])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -31,6 +32,16 @@ def build(work, checkout, src, *, control=False):
     trace = fixture.read_text()
     grants = ("ddsql::allow_writes = true;", "ddsql::allow_checkpoints = true;",
               'ddsql::allow_control_init = op == "init" || op == "start-save";')
+    # Keep the startup fixture out of the read and control selectors.
+    # Its four capabilities are tied to a distinct storage invocation.
+    startup = trace[trace.index("fn startup("):trace.index("fn main()")]
+    capabilities = (*grants[:2],"ddsql::allow_control_init = true;","ddsql::allow_storage_init = true;")
+    if [startup.count(g) for g in capabilities] != [1,1,1,1] or trace.count("ddsql::allow_") != 12:
+        raise ValueError("review storage grants")
+    entry = '    if argv.len >= 3 && argv[1] == "disposable-storage" { startup(argv[..]); return; }'
+    if trace.count(entry) != 1:
+        raise ValueError("review startup entry")
+    trace = trace.replace(startup,"").replace(entry,"")
     if [trace.count(g) for g in grants] != [4,3,1]:
         raise ValueError("review owner write policy")
     cut = trace.index('    if argv.len == 4 && argv[1] == "disposable-write"')

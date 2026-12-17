@@ -1541,3 +1541,13 @@ Both direct profiles passed with SQLite 2bb7bbe. Include this in the
 required private L48 job. The 14 full-server imports remain blocked.
 Next test cancellation with Memory read grants and real batched
 dispatch before allowing transaction ownership across executors.
+
+## L50 — SQLite registration pin
+
+Use b7a3c7bb77750ef1b9fb60545cf27a4fcdf778b9 for current builds
+including L48 and L49. Historical runs identify their own pins.
+Repeat test_sql_owner.py and test_control_owner.py as above. Both
+profiles passed observer contention and release, typed WAL reads,
+fresh and existing control publication, interrupted checkpoint,
+rollback and stock restart. Review the new startup grants separately
+as described in SQL_ABI.md. Full server writes remain disabled.
