@@ -94,3 +94,117 @@ Both Goose builds led stock on warm point and one-frame late-list medians
 in this run. Stock retained the 33-frame list median and snapshot lead.
 See the data for first requests, neighboring 10/257/997-field snapshots
 and conflicting tail results. This trial does not qualify a release provider.
+
+## L89 — Materialize the read view once
+
+**Opt-in VM experiment only.** [Full DD requests](L89.tsv) retain the
+L88 stock DD binary, one/33-frame fixtures, prior L87 direct rows and
+all dependency pins. The trial runs inside disposable DD sources. The
+ordinary launcher and SQL provider are unchanged. Both profiles passed
+the stock Memory contract and explicit Map/iterator customization tests.
+The 33-frame 1,000-field neighboring fixture gave these results on the
+shared EPYC host. Each cell is warm p50 / p95 in ms and requests/s.
+
+| Trial | Profile | Stock | Rows | Direct Map |
+|---|---|---|---|---|
+| A | Fast | 5.154 / 9.342 · 178 | 9.683 / 14.948 · 102 | 7.373 / 10.241 · 132 |
+| B | Fast | 5.951 / 15.875 · 121 | 9.709 / 13.267 · 101 | 8.105 / 12.140 · 118 |
+| A | Release | 4.254 / 5.308 · 229 | 6.529 / 9.247 · 146 | 5.454 / 6.942 · 177 |
+| B | Release | 4.516 / 6.400 · 215 | 8.490 / 12.950 · 112 | 5.787 / 8.553 · 163 |
+
+The same 997-field release path improved from 6.941 and 6.863 ms p50 to
+5.121 and 5.254. At 257 fields release p95 **regressed** from 3.608
+and 4.026 ms to 6.034 and 8.621. Ten fields showed mixed direction.
+In the separate main 33-frame series the 1,000-field release p95 went
+from 12.871 to 9.174 ms in A and 12.500 to 13.651 in B. Keep these
+losses visible. The candidate fails the overall adoption criterion.
+Stock retains its snapshot median advantage.
+
+Process CPU per 1,000-field read fell from 6.819 to 6.626 ms and
+8.602 to 6.115 ms in release. Fast went from 7.436 to 8.475 and
+8.209 to 7.323. Compare process HWM only within this matrix. It
+overcounts shared pages. Concurrent builds on other logical CPUs and
+shared VM scheduling affect these results. The release median and
+allocation data justify further staged work. Qualify the 257-field tail
+and isolate GC and table growth next, before proposing consumer changes.
+
+### What changed
+
+The original synchronous read converts every validated SQL result to
+an object with a version and an array of k/v/e objects. JS then loops
+over the array and copies k/v into a new Map. The trial validates the
+same complete message on both sides, then uses the VM's own map_put
+in row order with the same UTF-8/UTF-16 conversion and string ownership.
+It reads the encoding span and version during validation but creates
+no JS values for those fields on the read path. No reply memory escapes.
+The mutation path still uses the original L87 representation with its
+decimal version. No reader lock is added.
+
+The private map1 request and reply tag 1 apply only to the staged
+read view. Ordinary JSON text remains the fallback when the SQL shape
+does not qualify or the original JSON.parse, Map constructor, Map.set,
+array iterator or iterator next descriptors are no longer intact.
+No guest accessor is speculatively invoked. The checks do not constitute
+general JS engine qualification. See [the adapter](integration/snapshot_map.py)
+and [the observable behavior test](integration/map_contract.py).
+
+[VM measurements](L89-phases.tsv) use separate executables with clocks.
+Each size runs rows/Map then Map/rows on the same generated database,
+with two warmups and 21 measured replies per arm per round. Times below
+are medians in microseconds over the 42 warm observations for release,
+1,000 fields.
+
+| Phase | Rows | Direct Map |
+|---|---:|---:|
+| Validate complete reply | 37.85 | 31.73 |
+| Resize UTF-16 storage | 739.16 | 549.42 |
+| Widen or convert bytes | 1104.80 | 784.16 |
+| Finalize/intern strings | 889.07 | 550.48 |
+| Remaining VM materialization | 845.77 | 635.85 |
+
+The last measurement includes field traversal, VM objects, properties
+or Map insertion and diagnostic bookkeeping. The rows measurement ends
+before the subsequent JS Map loop. The full request includes it. Resize
+can use existing capacity. Object/string counts are arena length deltas,
+so zero can indicate reuse. Rows append 32/773/2,993/3,002 properties
+at 10/257/997/1,000 fields. Direct Map appends **zero** in every sample
+and grows the object arena by at most one slot. Text conversions fall
+from 3n+1 calls to 2n. The clocks themselves are significant. The TSV
+includes elapsed time for 100 empty pairs per request. No overhead was
+subtracted. Use the uninstrumented matrix for speed claims.
+
+### Reproduce
+
+Use the L88 environment, full sibling histories, stock DD, CPU set 0,1
+for requests and CPU 4 for diagnostics. **Do not apply L88.diff**.
+Trial A ran the individual underlying commands in release then fast
+order and replayed the logs. Trial B ran the collector directly.
+
+```bash
+set -eu
+out=$(mktemp -d)
+deps=("$PWD/../goose-sqlite" "$PWD/../goose-codecs" "$PWD/../goose-https")
+export GOOSEW_DAEMON=0
+for i in 0 2; do
+  export GOOSE_OPT="-O$i"
+  for arm in direct-rows direct-rows-map direct-rows-phases direct-rows-map-phases; do
+    python3 -B integration/bench_reads.py build "$arm" "${deps[@]}" \
+      "$out/$arm-$i" --batched-sqlite
+  done
+  python3 -B integration/test_rows.py
+done
+git -C "${deps[0]}" show 80d881be842827508e49fe9587f4e00c6d9c0988:scripts/reference.sh >"$out/reference.sh"
+source "$out/reference.sh"
+for i in 0 2; do
+  for test in memory_contract map_contract; do
+    /usr/bin/python3 -B "integration/$test.py" "$STOCK_DD" "$out/direct-rows-map-$i"
+  done
+  taskset -c 4 /usr/bin/python3 -B integration/vm_phases.py "$STOCK_DD" \
+    "$out/direct-rows-phases-$i" "$out/direct-rows-map-phases-$i" >"$out/phases-$i.tsv"
+done
+for trial in a b; do
+  taskset -c 0,1 /usr/bin/python3 -B integration/read_matrix.py "$out/logs-$trial" \
+    "$STOCK_DD" "$out/direct-rows-0" "$out/direct-rows-map-0" \
+    "$out/direct-rows-2" "$out/direct-rows-map-2" >"$out/results-$trial.tsv"
+done
+```

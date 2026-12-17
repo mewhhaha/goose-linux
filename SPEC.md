@@ -3520,3 +3520,7 @@ consumer backup workflow.
 ## L88 — End-to-end runtime gate
 
 [Performance criteria and reproduction](PERFORMANCE.md) cover the rejected dense-array trial and [stock comparisons](L88.tsv). L87 remains a staged experiment.
+
+## L89 — Staged DD read view
+
+[Runtime contract and reproduction](PERFORMANCE.md#l89--materialize-the-read-view-once) cover direct VM Map construction on read-only snapshots, observable fallback and timing limits. This remains opt-in.

@@ -111,7 +111,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command",required=True)
     build = commands.add_parser("build")
-    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-timed","direct-keys","direct-rows","direct-rows-cost","direct-keys-cost","direct-keys-timed","direct-keys-counted"))
+    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-timed","direct-keys","direct-rows","direct-rows-map","direct-rows-map-phases","direct-rows-phases","direct-rows-cost","direct-keys-cost","direct-keys-timed","direct-keys-counted"))
     build.add_argument("--batched-sqlite",action="store_true",help="use the pinned experimental pager only in this benchmark")
     for name in ("checkout","codecs","https","output"):
         build.add_argument(name,type=Path)

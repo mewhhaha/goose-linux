@@ -88,7 +88,7 @@ def check(args, revision, save=None, *, read_build=None):
                 import read_cost
                 live_registered.install_snapshot(tree)
                 read_cost.install_scope(tree)
-                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-timed","direct-keys","direct-rows","direct-rows-cost","direct-keys-cost","direct-keys-timed","direct-keys-counted"):
+                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-timed","direct-keys","direct-rows","direct-rows-map","direct-rows-map-phases","direct-rows-phases","direct-rows-cost","direct-keys-cost","direct-keys-timed","direct-keys-counted"):
                     import js_strings
                     js_strings.install(tree)
                     if read_build is not None and read_build.variant.startswith("direct"):
@@ -98,6 +98,12 @@ def check(args, revision, save=None, *, read_build=None):
                         if read_build.variant.startswith("direct-rows"):
                             import row_snapshot
                             row_snapshot.install(tree)
+                            if read_build.variant.startswith("direct-rows-map"):
+                                import snapshot_map
+                                snapshot_map.install(tree)
+                            if read_build.variant.endswith("-phases"):
+                                import vm_phases
+                                vm_phases.install(tree, "map" in read_build.variant)
                         if read_build.variant.endswith("-cost"):
                             import row_cost
                             row_cost.install(tree,read_build.variant == "direct-rows-cost")
