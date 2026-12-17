@@ -204,3 +204,7 @@ remains separate in [SQL_ABI.md](SQL_ABI.md).
 connect the direct Goose control owner to DD's public event loop through
 a bounded private channel, including interruption, restart and rollback.
 The full DD executable gate remains separate.
+
+[Native guest isolation](SPEC.md#l46--native-guest-ownership-dirty-tails-and-request-isolation)
+covers reset, snapshot restore and dirty regrowth in the staged event
+loop. Full DD worker ownership remains an open integration gate.

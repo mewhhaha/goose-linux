@@ -73,7 +73,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
         for ex in eng.pool.exports {
             if ex.kind == wtype::ExternalKind.Tag && wdec::mod_slice(eng.pool,ex.name) == "dd_bridge" {
                 tag = ex.index;
-                native = wcapi::dd_dispatch(0,guest::OPEN,tag,0,wcapi::address(bytes),bytes.len as u64);
+                native = dd_guest_open(0,tag,bytes,0);
                 break;
             }
         }
@@ -83,7 +83,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
     inherited = [Template {};8];
     for item,i in script_cache.modules { inherited[i] = Template { item.key,item.native,item.tag }; }""")
     host = replace(host, "    assert(entry.native == 0);",
-                   "    assert(wcapi::dd_dispatch(entry.native as u64,guest::CLOSE,0,0,0,0) == 0);")
+                   "    dd_guest_close(entry.native);")
     host = cut(host, "        if msg.native == 0 {", "        return true;", """
         script_cache.native_loads += 1;
 """)
@@ -94,7 +94,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
         var native: i64 = 0;
         for entry in inherited {
             if entry.key != key { continue; }
-            native = wcapi::dd_dispatch(entry.native as u64,guest::OPEN,entry.tag,0,0,0);
+            native = dd_guest_open(entry.native,entry.tag,"",0);
             break;
         }
         assert(native > 0);
@@ -112,14 +112,21 @@ export fn gl_interrupt(lane: i64) -> i64 {
     host = replace(host, "    var task = script_receive(lane);",
                    "    owned = received[lane];\n    var task = script_receive(lane);")
     host = replace(host, "        assert(native == 0);",
-                   '        assert(wcapi::dd_dispatch(native as u64,guest::CLOSE,0,0,0,0) == 0);\n        write_stderr("closed\\n");')
+                   '        dd_guest_close(native);\n        write_stderr("closed\\n");')
     drop = "    while script_cache.modules.len > 0 { script_remove(script_cache.modules.len-1); }"
     host = replace(host, drop, "")
     host = replace(host, "        script_threads[lane] = -1;\n    }\n}",
                    "        script_threads[lane] = -1;\n    }\n"+drop+"\n}")
     host = sequences(host, src)
     host = disconnect(fault_probe(host))
+    host += (ROOT / "integration/guest_owner.goose").read_text()
     host += (ROOT / "integration/native_event.goose").read_text()
+    host = replace(host, "        return wcapi::dd_dispatch(guests[i].ptr,op,a,b,0,0);", """
+        let rc = wcapi::dd_dispatch(guests[i].ptr,op,a,b,0,0);
+        if probing && op == guest::RESTORE && rc == 0 { write_stderr("restored\\n"); }
+        return rc;""")
+    growth = growth_module()
+    host = replace(host, "// GROW_MODULE", f"let module: u8[{len(growth)}] = {list(growth)};")
     wasm = exit_module()
     host = replace(host, "// EXIT_MODULE", f"let wasm: u8[{len(wasm)}] = {list(wasm)};")
     host = replace(host, "    init_fetches();", "    init_fetches();\n    if probing { check_exit(); }")
@@ -248,3 +255,19 @@ def disconnect(host):
     host = replace(host, '    if job.wake_id > 0 { return; }',
                    '    if job.aborted && probing { write_stderr("reset-reaped\\n"); }\n    if job.aborted || job.wake_id > 0 { return; }')
     return host
+
+
+def growth_module():
+    # One-page minimum. dd_fetch grows by the first argument and returns
+    # the previous size as unsigned i64. No allocator or host imports.
+    def vec(data):
+        assert len(data) < 128
+        return bytes([len(data)])+data
+
+    body = bytes.fromhex("00 20 00 40 00 ad 0b")
+    return (b"\0asm\1\0\0\0" +
+            b"\1" + vec(bytes.fromhex("01 60 02 7f 7f 01 7e")) +
+            b"\3" + vec(bytes.fromhex("01 00")) +
+            b"\5" + vec(bytes.fromhex("01 01 01 04")) +
+            b"\7" + vec(b"\x02\x08dd_fetch\0\0\x06memory\x02\0") +
+            b"\x0a" + vec(b"\1" + vec(body)))

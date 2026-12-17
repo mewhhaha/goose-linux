@@ -1385,3 +1385,40 @@ first independent SQLite connection. Rebuild sidecars with init after
 stock exits. Continue the same reader contention, cut, restart, rollback
 and native route tests. The provider owns provisioning and recovery.
 This gate does not create cache or shard catalogs or exercise power loss.
+
+## L46 — native guest ownership, dirty tails and request isolation
+
+Use L31's `python3 integration/test_native_event.py` under both profiles.
+The staged DD public loop uses integration/guest_owner.goose for all
+open, reset, read, write, step and close operations. Keep eight cached
+templates, eight serving slots and one validation slot at most. Use a
+monotonic positive local ID. Reject unknown IDs, template execution,
+pre-reset accesses, lane changes and out-of-turn resumes. Retain a
+template's immutable module when opening a child. Closing the template
+must leave existing instances usable. Bind the generation's epoch word
+on each reset and keep the synchronous validation lane uninterruptible.
+Only code in the trusted owner may dereference driver addresses.
+
+The ABI probe generates a module with one initial page and a four-page
+ceiling. Dirty three grown pages across 16 growth cycles. Check starts,
+ends, 4 KiB boundaries and the midpoint. After restore require the old
+size, the original last byte and zeros on regrowth. Reset while dirty,
+verify the old snapshot is gone, enforce a one-page ceiling, then reset
+with a higher ceiling. Check sibling isolation, a stale ID after slot reuse
+and closure after a suspended exit. L31 retains the cancellation and
+stale message probes and comparison with the interpreter.
+
+Separately run compiler-generated Scriptw through the public socket.
+Alternate eight pairs of dirty and clean requests using global object
+mutation and a 2 MiB array. Both profiles passed in the interpreter and
+native path. Require one native instance, 16 successful snapshot restores
+between its open and close and no canceled requests. The 16 restore
+events exclude the probe's own restores before opening the request lane.
+
+These IDs are private to one executor. The L31 worker receives a module
+key and resolves an inherited template. DD's full script_load instead
+hands a newly created native handle to another worker, which may already
+have forked. L37 cannot register this owner as a global pointer resolver.
+The next gate must bind acquisition in the destination executor, including
+cache eviction, late cold loads and overlapping core lanes. Continue to
+reject full release at env.dd_guest_reset until that path is verified.

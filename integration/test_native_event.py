@@ -40,7 +40,7 @@ def probe(elf, source):
             assert ev.read(port, "ok") == b"fallback"
         log.seek(0)
         lines = log.read().splitlines()
-        for token in (b"opened", b"closed", b"interrupt", b"epoch"):
+        for token in (b"opened", b"closed", b"interrupt", b"epoch", b"isolated-tail"):
             assert lines.count(token) == 1, lines
         assert lines.index(b"epoch") < lines.index(b"closed")
         for token in (b"event 1", b"event 2", b"event 3", b"event 4"):
@@ -151,6 +151,40 @@ def mixed(elf, source, side):
         summary(side, case, values)
 
 
+
+def isolated(elf, source, side):
+    # The state object is reachable from the module's global environment.
+    # Reuse the same lane and dirty both it and a fresh large allocation.
+    marker = b"export default {async fetch(req) {"
+    assert source.count(marker) == 1
+    js = source.replace(marker, b"""const state = {value: 0};
+    export default {async fetch(req) {
+      if (req.url.endsWith("/dirty") || req.url.endsWith("/clean")) {
+        const data = new Uint8Array(2097152);
+        if (data[2097151] !== 0 || state.value !== 0) return new Response("leaked");
+        if (req.url.endsWith("/dirty")) {
+          state.value = 42;
+          data[2097151] = 91;
+          if (data[2097151] === 91 && state.value === 42) return new Response("written");
+        }
+        return new Response("clean");
+      }""")
+    with tempfile.TemporaryFile() as log:
+        extra = ("probe",) if side == "native" else ()
+        with ev.server(elf, js, 16, stderr=log, extra=extra) as (port, stats):
+            for _ in range(8):
+                assert ev.read(port, "dirty") == b"written"
+                assert ev.read(port, "clean") == b"clean"
+        assert not stats[0].cancelled
+        if side == "native":
+            log.seek(0)
+            lines = log.read().splitlines()
+            assert lines.count(b"opened") == lines.count(b"closed") == 1, lines[-20:]
+            replies = lines[lines.index(b"opened")+1:lines.index(b"closed")]
+            assert replies.count(b"restored") == 16, replies
+    print(side, "isolated 16 requests with dirty module state and 2 MiB arrays", flush=True)
+
+
 def main():
     if not __debug__:
         raise SystemExit("Python assertions required")
@@ -159,13 +193,17 @@ def main():
         native = compile_and_audit(work, event=True)
         source = javascript(work)
         print("JS SHA256", hashlib.sha256(source).hexdigest(), "CPUs", sorted(os.sched_getaffinity(0)))
+        isolated(native, source, "native")
         probe(native, source)
         disconnect(native, source)
         ev.verify(native, source)
         mixed(native, source, "native")
         src = work / "fixture/server"
         entry = ev.event_loop.stage(src, ev.LOADER, uuid=True)
-        ev.audit(entry, lambda elf: mixed(elf, source, "interpreted"), large_host=True)
+        def interpreted(elf):
+            isolated(elf, source, "interpreted")
+            mixed(elf, source, "interpreted")
+        ev.audit(entry, interpreted, large_host=True)
 
 
 if __name__ == "__main__":

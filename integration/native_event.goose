@@ -1,40 +1,3 @@
-// Private trusted host only. The worker owns this handle across turns.
-// Driver arguments live in a separate fixed buffer, never in guest memory.
-import guest.driver;
-import c_api.native;
-extern fn dd_guest_interrupt(lane: i64, expired: i64) = "dd_guest_interrupt";
-extern fn gl_interrupt(lane: i64) -> u64;
-
-fn dd_guest_reset(h: i64, lane: i64, fuel: u64, pages: u64) -> i64 {
-    let word: u64 = if lane == SYNC_LANE { 0 } else { gl_interrupt(lane) };
-    assert(lane == SYNC_LANE || word != 0);
-    return wcapi::dd_dispatch(h as u64, guest::RESET, fuel, pages, word, 0);
-}
-
-fn dd_guest_read(h: i64, op: i64, pos: u64, dst: u8[:]) -> i64 {
-    assert(op == guest::READ);
-    return wcapi::dd_dispatch(h as u64, op, pos, 0, wcapi::address(dst), dst.len as u64);
-}
-
-fn dd_guest_write(h: i64, op: i64, pos: u64, src: const u8[:]) -> i64 {
-    assert(op == guest::WRITE);
-    return wcapi::dd_dispatch(h as u64, op, pos, 0, wcapi::address(src), src.len as u64);
-}
-
-fn dd_guest_step(h: i64, op: i64, a: u64, b: u64, words: u64[:]) -> i64 {
-    if words.len == 0 {
-        assert(op == guest::SNAPSHOT || op == guest::RESTORE || op == guest::CAN_REUSE);
-        return wcapi::dd_dispatch(h as u64, op, a, b, 0, 0);
-    }
-    assert(words.len == 8 && op >= guest::RESUME && op <= guest::STATE);
-    var buf: u8[64] = [0;64];
-    let ptr = wcapi::address(buf);
-    wcapi::save(ptr,words[0]);
-    let rc = wcapi::dd_dispatch(h as u64, op, a, b, ptr, 64);
-    for i in 8 { words[i] = wcapi::load(ptr+(i*8) as u64); }
-    return rc;
-}
-
 // sent/received are parent-owned. owned is private to each worker process.
 var sent: i64[9] = [0;9];
 var received: i64[9] = [0;9];
@@ -76,7 +39,9 @@ fn check_exit() {
         assert(wcapi::load(gl_interrupt(lane)) == 0);
     }
     // EXIT_MODULE
-    let h = wcapi::dd_dispatch(0,guest::OPEN,0,0,wcapi::address(wasm),wasm.len as u64);
+    let base = dd_guest_open(0,0,wasm,0);
+    let h = dd_guest_open(base,0,"",0);
+    dd_guest_close(base);
     assert(h > 0 && dd_guest_reset(h,0,10000,16) == 0);
     var buf: u8[1] = [0];
     assert(dd_guest_read(h,guest::READ,65536,buf) < 0);
@@ -88,7 +53,8 @@ fn check_exit() {
     var error: u8[>..] = [];
     wtype::format_error(error,outcome.err);
     assert(error[..] == "Host: Scriptw exited");
-    assert(wcapi::dd_dispatch(h as u64,guest::CLOSE,0,0,0,0) == 0);
+    dd_guest_close(h);
+    check_growth();
 }
 
 // Snapshot the command as well as DD's generation-tagged descriptor.
@@ -141,3 +107,58 @@ fn check_running(poll: const tcp::PollSet&) {
 
 struct Template { key: i64 = 0, native: i64 = 0, tag: u64 = 0 }
 var inherited: Template[8] = [Template {};8];
+
+// A store reset and a snapshot restore are distinct guest operations.
+// A shortened store must not disclose dirty bytes on the next grow.
+fn check_growth() {
+    // GROW_MODULE
+    let base = dd_guest_open(0,0,module,0);
+    assert(base > 0 && dd_guest_reset(base,0,10000,4) < 0);
+    assert(dd_guest_open(base,0,"",8) == 0);
+    let a = dd_guest_open(base,0,"",0);
+    let b = dd_guest_open(base,0,"",1);
+    assert(a > 0 && b > 0 && a != b);
+    dd_guest_close(base);
+    assert(dd_guest_open(base,0,"",0) == 0);
+    var x: u8[1] = [0];
+    assert(dd_guest_read(a,guest::READ,0,x) < 0);
+    assert(dd_guest_reset(a,0,10000,4) == 0);
+    assert(dd_guest_reset(a,1,10000,4) < 0);
+    assert(dd_guest_reset(b,1,10000,4) == 0);
+    assert(dd_guest_write(a,guest::WRITE,65535,"x") == 0);
+    assert(dd_guest_step(a,guest::SNAPSHOT,0,0,[]) == 0);
+    var words: u64[8] = [0;8];
+    words[0] = 10000;
+    assert(dd_guest_step(a,guest::RESUME,0,0,words) == -1);
+    for i in 16 {
+        assert(dd_guest_read(a,guest::READ,65536,x) < 0);
+        assert(dd_guest_read(a,guest::READ,65535,x) == 0 && x[0] == 'x');
+        assert(dd_guest_read(b,guest::READ,65535,x) == 0 && x[0] == 0);
+        assert(dd_guest_step(a,guest::FETCH,3,0,words) == 0 && words[1] == 1);
+        for page in 1..4 {
+            let pos = (page * 65536) as u64;
+            for offset in [0,1,4095,4096,32768,65535] {
+                let at = pos + (offset as u64);
+                assert(dd_guest_read(a,guest::READ,at,x) == 0 && x[0] == 0);
+                assert(dd_guest_write(a,guest::WRITE,at,"D") == 0);
+                assert(dd_guest_read(a,guest::READ,at,x) == 0 && x[0] == 'D');
+            }
+        }
+        assert(dd_guest_write(a,guest::WRITE,65535,"y") == 0);
+        if i < 15 { assert(dd_guest_step(a,guest::RESTORE,0,0,[]) == 0); }
+    }
+    assert(dd_guest_reset(a,0,10000,1) == 0);
+    assert(dd_guest_step(a,guest::RESTORE,0,0,[]) < 0);
+    assert(dd_guest_step(a,guest::FETCH,1,0,words) == 0 && words[1] == 0xffffffff);
+    assert(dd_guest_read(a,guest::READ,65535,x) == 0 && x[0] == 0);
+    assert(dd_guest_reset(a,0,10000,4) == 0);
+    assert(dd_guest_step(a,guest::FETCH,3,0,words) == 0 && words[1] == 1);
+    assert(dd_guest_read(a,guest::READ,262143,x) == 0 && x[0] == 0);
+    dd_guest_close(a);
+    let next = dd_guest_open(0,0,module,0);
+    assert(next > b && dd_guest_reset(a,0,10000,4) < 0);
+    assert(dd_guest_read(a,guest::READ,0,x) < 0);
+    dd_guest_close(b);
+    dd_guest_close(next);
+    write_stderr("isolated-tail\n");
+}
