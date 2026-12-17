@@ -2626,3 +2626,6 @@ truncate the WAL from stock and re-read. Repeat with new commits after
 WAL recreation in stock DD and both direct modes. No other owner can
 retain a blocking reader mark after the request. Keep these mutations
 out of the byte accounting series.
+
+See [L78 results and provider locks](L78.md) and the [128 measurements](L78.tsv)
+for the two profiles, both series and explicit historical controls.
