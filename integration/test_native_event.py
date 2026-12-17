@@ -11,6 +11,7 @@ import time
 import uuid
 
 import test_event as ev
+from worker_usage import usage
 from native_audit import compile_and_audit
 
 ROUNDS = 20
@@ -22,7 +23,7 @@ def javascript(work):
       console.log("worker");
       return new Response(crypto.randomUUID());
     }
-    if (req.url.endsWith("/spin")) { while (true) {} }
+    if (req.url.endsWith("/spin")) { console.log("spin"); while (true) {} }
     if (req.url.endsWith("/bulk"))''')
 
 
@@ -49,8 +50,58 @@ def probe(elf, source):
         suspended = stats[0].timers + stats[0].started + stats[0].emitted
         assert suspended == 5, stats
         assert lines.count(b"stale-resume") == lines.count(b"duplicate") == suspended, lines
-        assert lines.count(b"stale-result") == 6+suspended, lines
+        assert lines.count(b"stale-result") == 2*(6+suspended), lines
         print("epoch trap, stale messages, console, clock, UUID and clean reuse", flush=True)
+
+
+def disconnect(elf, source):
+    # The guest logs from inside /spin. Wait for that import to execute
+    # before resetting the connection, with ample time before the deadline.
+    def wait_for(token, count):
+        limit = time.monotonic()+5
+        while time.monotonic() < limit:
+            marks = os.pread(log.fileno(), 1 << 20, 0).splitlines()
+            if marks.count(token) >= count:
+                return
+            time.sleep(.005)
+        raise AssertionError((token, count, marks[-20:]))
+
+    with tempfile.TemporaryFile() as log:
+        leaders, samples = [], []
+        with ev.server(elf, source, ROUNDS*3+2+1280, deadline=20000, stderr=log,
+                       extra=("probe",), leaders=leaders) as (port, stats):
+            assert ev.read(port, "ok") == b"fallback"
+            for turn in range(1, ROUNDS+1):
+                with ev.request(port, "spin") as spin:
+                    wait_for(b"event 1", turn)
+                    assert ev.read(port, "healthz") == b'{"ok":true}'
+                    spin.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                wait_for(b"epoch", turn)
+                wait_for(b"reset-reaped", turn)
+                with ev.request(port, "ok") as client:
+                    client.shutdown(socket.SHUT_WR)
+                    with ev.response(client) as r:
+                        assert r.read() == b"fallback"
+                if turn in (5,10,20):
+                    samples.append(usage(leaders[0]))
+            for i in range(1280):
+                assert ev.read(port,"ok") == b"fallback"
+                if i in (255, 767, 1279):
+                    samples.append(usage(leaders[0]))
+            assert ev.read(port,"healthz") == b'{"ok":true}'
+            print("PID: (fds, mappings, executable, RSS KiB)", samples, flush=True)
+        log.seek(0)
+        lines = log.read().splitlines()
+        assert stats[0].cancelled == ROUNDS
+        assert len(samples[0]) == 2 and all(s.keys() == samples[0].keys() for s in samples)
+        for pid in samples[0]:
+            fds, maps, rx, rss = zip(*(sample[pid] for sample in samples))
+            assert len(set(fds)) == len(set(rx)) == 1 and max(maps)-min(maps) <= 2
+            assert max(rss)-min(rss) <= 8192, rss
+        assert lines.count(b"epoch") == lines.count(b"socket-reset") == ROUNDS
+        assert b"interrupt" not in lines
+        assert lines.count(b"opened") == lines.count(b"closed") == 1
+        print(ROUNDS, "CPU resets, half-close replies and lane reuse", flush=True)
 
 
 def summary(side, case, values):
@@ -109,6 +160,7 @@ def main():
         source = javascript(work)
         print("JS SHA256", hashlib.sha256(source).hexdigest(), "CPUs", sorted(os.sched_getaffinity(0)))
         probe(native, source)
+        disconnect(native, source)
         ev.verify(native, source)
         mixed(native, source, "native")
         src = work / "fixture/server"

@@ -44,10 +44,10 @@ fn next_command(lane: i64, parked: bool) -> ScriptTask {
     loop {
         let msg = assemble(lane);
         if msg.key < 0 { assert(!parked); return msg; }
-        assert(msg.lane == lane);
+        if msg.lane != lane || msg.stamp%16 != lane { write_stderr("wrong-lane\n"); continue; }
         if msg.stamp <= owned { write_stderr("duplicate\n"); continue; }
         if msg.key == 0 && (!parked || msg.resume_for != owned) { write_stderr("stale-resume\n"); continue; }
-        assert(msg.stamp == owned+1 && parked == (msg.key == 0));
+        assert(msg.stamp == (if owned == 0 { 16+lane } else { owned+16 }) && parked == (msg.key == 0));
         owned = msg.stamp;
         return msg;
     }
@@ -78,4 +78,52 @@ fn check_exit() {
     wtype::format_error(error,outcome.err);
     assert(error[..] == "Host: Scriptw exited");
     assert(wcapi::dd_dispatch(h as u64,guest::CLOSE,0,0,0,0) == 0);
+}
+
+// Snapshot the command as well as DD's generation-tagged descriptor.
+// POLLERR/HUP are returned even with an empty mask. An ordinary read EOF
+// (including shutdown(SHUT_WR)) cannot cancel a response.
+var reset_slot: i64[2] = [-1;2];
+var reset_stamp: i64[2] = [0;2];
+fn watch_running(poll: tcp::PollSet&) {
+    for lane in SCRIPTW_SLOTS {
+        reset_slot[lane] = -1;
+        let job = g_fetch.jobs[lane];
+        if job.state != FETCH_JS || job.interrupted || job.aborted { continue; }
+        let conn = g_pool.conns[job.conn];
+        if !conn.active || conn.handle != job.client { continue; }
+        reset_slot[lane] = poll.handles.len;
+        reset_stamp[lane] = sent[lane];
+        poll.handles.push(job.client);
+        poll.fds.push(tcp::descriptor(job.client));
+    }
+}
+
+fn interrupt_reset(lane: i64, handle: i64, stamp: i64) -> bool {
+    let job = g_fetch.jobs[lane];
+    if job.state != FETCH_JS || job.interrupted || job.aborted ||
+       stamp != sent[lane] || stamp <= received[lane] || job.client != handle ||
+       g_pool.conns[job.conn].handle != handle { return false; }
+    g_fetch.jobs[lane].aborted = true;
+    cancelled += 1;
+    g_fetch.jobs[lane].interrupted = true;
+    wcapi::save32(gl_interrupt(lane),0x7fff0002);
+    if probing { write_stderr("socket-reset\n"); }
+    return true;
+}
+
+fn check_running(poll: const tcp::PollSet&) {
+    for lane in SCRIPTW_SLOTS {
+        let i = reset_slot[lane];
+        if i < 0 { continue; }
+        let h = poll.handles[i];
+        let stamp = reset_stamp[lane];
+        if probing {
+            assert(!interrupt_reset(lane,h,stamp-16));
+            assert(!interrupt_reset(lane,h^(1 << 32),stamp));
+        }
+        if (tcp::ready(poll,i) & tcp::CLOSED) != 0 {
+            assert(interrupt_reset(lane,h,stamp));
+        }
+    }
 }

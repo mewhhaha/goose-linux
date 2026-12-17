@@ -1027,3 +1027,27 @@ route, hidden and missing names, stream bytes, corrupt associations,
 journal rejection, invalid JS and unchanged backups share L25 assertions.
 This selects an immutable snapshot. Live SQL bindings and editing the
 deployment set while workers are running remain outside this gate.
+
+## L34 — CPU interruption on connection reset
+
+L31 now polls running Scriptw sockets with an empty event mask. Linux
+reports errors and hangups while preserving half-close and pipelined
+input. A cancellation belongs to one lane, command sequence and DD
+descriptor generation. Retain the job through its terminal reply and
+send cancellation on a racing suspension. Discard its response and
+release any encoder reservation. Low stamp bits distinguish the lane
+even at identical sequence numbers. The probe injects wrong-generation
+cancellations, cross-lane results, late results, stale resumes and duplicates.
+
+Run `GOOSE_OPT=-O2 GOOSEW_DAEMON=0 python3 integration/test_native_event.py`
+and repeat at -O0. Wait for the console import inside an infinite JS
+loop, serve a health probe, reset with SO_LINGER, require the epoch trap
+within five seconds against a 20-second deadline, then check the next
+response after SHUT_WR. Repeat twenty times. Sample both workers during
+the resets and across 1,280 subsequent calls including DD's 1,024-turn
+retirement boundary. Require stable PIDs, descriptors and executable
+mapping counts, at most two mappings of drift and an 8 MiB resident
+range per worker after warmup. Linux procfs including smaps_rollup is
+required. The harness rejects abandoned workers. These are bounded
+observations, not a proof for arbitrary lifetimes. A clean FIN alone
+cannot identify an abandoned request. Its deadline still applies.

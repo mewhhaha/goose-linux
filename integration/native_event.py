@@ -75,7 +75,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
     host = replace(host, "        assert(native == 0);",
                    '        assert(wcapi::dd_dispatch(native as u64,guest::CLOSE,0,0,0,0) == 0);\n        write_stderr("closed\\n");')
     host = sequences(host, src)
-    host = fault_probe(host)
+    host = disconnect(fault_probe(host))
     host += (ROOT / "integration/native_event.goose").read_text()
     wasm = exit_module()
     host = replace(host, "// EXIT_MODULE", f"let wasm: u8[{len(wasm)}] = {list(wasm)};")
@@ -102,9 +102,9 @@ def sequences(host, src):
     host = replace(host, 'ScriptResult { lane, op,', 'ScriptResult { owned, lane, op,')
     host = replace(host, 'key: msg.key, status: msg.status, code_len:',
                    'key: msg.key, stamp: msg.stamp, status: msg.status, code_len:')
-    host = replace(host, "        script_send(lane,msg);", """        assert(sent[lane] == received[lane] && sent[lane] < 9223372036854775807);
+    host = replace(host, "        script_send(lane,msg);", """        assert(sent[lane] == received[lane] && sent[lane] < 9223372036854775791);
         if key == 0 { msg.resume_for = received[lane]; }
-        sent[lane] += 1;
+        sent[lane] = if sent[lane] == 0 { 16+lane } else { sent[lane]+16 };
         msg.stamp = sent[lane];
         if lane != SYNC_LANE { wcapi::save32(gl_interrupt(lane),0); }
         script_send(lane,msg);""")
@@ -142,14 +142,17 @@ def fault_probe(s):
             var stale = ScriptTask { stamp: msg.stamp, resume_for: msg.resume_for-1,
                                      lane: lane, key: 0, status: -3, .. };
             script_send(lane,stale);
-            stale.stamp -= 1;
+            stale.stamp -= 16;
             script_send(lane,stale);
         }
         script_send(lane,msg);''')
     s = replace(s, '        assert(qput(msg));', '''        if probing {
             var stale = copy(msg);
-            stale.stamp -= 1;
+            stale.stamp -= 16;
             stale.op = -1;
+            assert(qput(stale));
+            stale = copy(msg);
+            stale.lane = 1-msg.lane;
             assert(qput(stale));
         }
         assert(qput(msg));''')
@@ -175,3 +178,30 @@ def exit_module():
             b"\3" + vec(b"\1\1") + b"\5" + vec(b"\1\0\1") +
             b"\7" + vec(b"\1" + vec(b"dd_fetch")+b"\0\1") +
             b"\x0a" + vec(b"\1" + vec(bytes.fromhex("00 41 0d 10 00 42 00 0b"))))
+
+
+def disconnect(host):
+    host = replace(host, "if status == -3 { cancelled", "if status == -3 && !g_fetch.jobs[slot].aborted { cancelled")
+    host = replace(host, '    interrupted: bool = false,', '''    interrupted: bool = false,
+    client: i64 = -1,
+    aborted: bool = false,''')
+    host = replace(host, "    g_fetch.active += 1;", "    g_fetch.jobs[slot].client = g_pool.conns[cidx].handle;\n    g_fetch.active += 1;")
+    host = replace(host, '        watch_fetch_writes(poll);',
+                   '        watch_fetch_writes(poll);\n        watch_running(poll);')
+    host = replace(host, '        for i in poll.handles.len {',
+                   '        check_running(poll);\n        for i in poll.handles.len {')
+    # Keep the descriptor and lane reserved until the terminal reply. A
+    # suspension racing the signal must still consume one cancellation.
+    host = replace(host, '    if op < 0 || op == 5 { complete_fetch', '''    if g_fetch.jobs[slot].aborted && op >= 0 && op != 5 {
+        submit_fetch(slot, 0, "", -3);
+        return;
+    }
+    if op < 0 || op == 5 { complete_fetch''')
+    host = replace(host, '    if job.stream_handle < 0 && executor::expired(job.deadline) {',
+                   '''    if job.aborted {
+        if job.stream_handle >= 0 { finish_fetch(slot,job,-1,"","",""); }
+        else if g_pool.conns[job.conn].handle == job.client { pool_close_conn(g_pool,job.conn); }
+    } else if job.stream_handle < 0 && executor::expired(job.deadline) {''')
+    host = replace(host, '    if job.wake_id > 0 { return; }',
+                   '    if job.aborted && probing { write_stderr("reset-reaped\\n"); }\n    if job.aborted || job.wake_id > 0 { return; }')
+    return host

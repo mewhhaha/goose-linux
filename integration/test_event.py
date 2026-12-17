@@ -108,7 +108,7 @@ def drain_group(p):
 
 
 @contextmanager
-def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None, reaped=None, extra=()):
+def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None, reaped=None, extra=(), leaders=None):
     command = [elf, *(["--allow-files", ".", "--"] if cwd else []), str(count), str(deadline), *extra]
     with adopt_orphans(), subprocess.Popen(command, cwd=cwd, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, stderr=stderr,
@@ -122,6 +122,8 @@ def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None, reaped=
             port, size = map(int, line.split())
             assert 65536 < size <= 4*48*49152, size
             result = []
+            if leaders is not None:
+                leaders.append(p.pid)
             yield port, result
             assert p.wait(timeout=15) == 0, p.returncode
             stats = Stats(*map(int, p.stdout.read().split()))
