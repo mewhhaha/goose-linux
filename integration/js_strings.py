@@ -154,3 +154,58 @@ fn json_member_name(es: Es&, p: JsonP&) -> i64, bool {
     obj = replace(obj,'else { define_own(es, o, key, v, PF_DEFAULT); }',
                   'else { put_prop(es, o, key, v, PF_DEFAULT); }')
     lib.write_text(code[:a]+obj+code[b:])
+
+
+def repeated(src):
+    """Reuse a completed object's key order for one parse only."""
+    lib = src/"es_lib2.goose"
+    code = replace(lib.read_text(),
+                   "struct JsonP { s: i64, pos: i64, len: i64 }",
+                   "struct JsonP { s: i64, pos: i64, len: i64, previous: i64 = -1 }")
+    a = code.index("recursive fn json_value(")
+    b = code.index("        return v_obj(o), true;",a)
+    obj = code[a:b]
+    obj = replace(obj, "        let o = plain_obj(es);", """        let o = plain_obj(es);
+        // Keep only indices across recursive values and growing arenas.
+        var expected = p.previous;""")
+    obj = replace(obj, """            let k, ok = json_member_name(es,p);
+            if !ok { return v_undef(), false; }""", """            var k: i64 = -1;
+            if expected >= 0 {
+                let key = es.props[expected].key;
+                let start = p.pos+1;
+                let name = es.strs[key];
+                let end = start+name.len;
+                let base = es.strs[p.s].start;
+                if name.len <= 128 && end < p.len && es.units[base+end] == 34 {
+                    var i: i64 = 0;
+                    while i < name.len {
+                        let c = es.units[base+start+i];
+                        if c < 32 || c == 34 || c == 92 || c != es.units[name.start+i] { break; }
+                        i++;
+                    }
+                    if i == name.len { k = key; p.pos = end+1; }
+                }
+            }
+            if k < 0 {
+                // A reordered, escaped, duplicate or extra name must
+                // use the ordinary lookup from here to the object end.
+                expected = -1;
+                let parsed, ok = json_member_name(es,p);
+                if !ok { return v_undef(), false; }
+                k = parsed;
+            }""")
+    obj = replace(obj, """            let key = intern(es, k);
+            if es.strs[key].len == 9 && key == atom(es, "__proto__") { add_prop(es, o, key, v, PF_DEFAULT); }
+            else { put_prop(es, o, key, v, PF_DEFAULT); }""", """            if expected >= 0 {
+                // A matched prefix of a prior property list contains
+                // only distinct atoms, except __proto__ which DD always
+                // appends. A new object still needs its own property.
+                expected = es.props[expected].next;
+                add_prop(es,o,k,v,PF_DEFAULT);
+            } else {
+                let key = intern(es, k);
+                if es.strs[key].len == 9 && key == atom(es, "__proto__") { add_prop(es, o, key, v, PF_DEFAULT); }
+                else { put_prop(es, o, key, v, PF_DEFAULT); }
+            }""")
+    obj += "        if p.s >= 0 { p.previous = es.objs[o].first; }\n"
+    lib.write_text(code[:a]+obj+code[b:])

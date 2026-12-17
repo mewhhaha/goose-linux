@@ -99,3 +99,25 @@ var profile_pieces: i64 = 0;
             flush_stdout();
         }""")
     path.write_text(code)
+
+
+def key_counts(src):
+    """Instrument the JSON.parse of the RPC text only, on a separate build."""
+    lib = src/"es_lib2.goose"
+    code = replace(lib.read_text(),"struct JsonP {", """var profile_names: i64 = 0;
+var profile_hits: i64 = 0;
+struct JsonP {""")
+    code = replace(code,"            if k < 0 {\n                // A reordered", """            if p.s == profile_text {
+                profile_names++;
+                if k >= 0 { profile_hits++; }
+            }
+            if k < 0 {
+                // A reordered""")
+    code = replace(code, "            profile_text = -1;", r'''            var counts: u8[>..] = [];
+            format(counts,"KEYS ",profile_names," ",profile_hits,"\n");
+            write_stdout(counts);
+            flush_stdout();
+            profile_names = 0;
+            profile_hits = 0;
+            profile_text = -1;''')
+    lib.write_text(code)

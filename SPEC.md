@@ -3161,3 +3161,132 @@ release p95 rose from 22.469 to 24.232 ms. Keep the original L84 staging
 and pursue the VM and SQL costs separately. Both profiles passed the
 stock Memory and JSON contract on the trial variant. This limited check
 does not qualify substring lifetime under all VM garbage collections.
+
+## L86 — Repeated object keys in the staged guest
+
+The default callback needs a complete snapshot even for one value. L86
+is an opt-in DD interpreter experiment. It keeps L84's UTF-16 conversion,
+value parsing, depth checks and string ownership. No storage, queue, ABI,
+release build or consumer default changes.
+
+During one JSON.parse, remember the first property index of the last
+completed nonempty object. On a new object, compare each short key against
+the next previously interned name. Require the closing quote and exact
+UTF-16 equality for every unit. Reject controls, quote or backslash in
+that span. No hash-only equality. Keep indices across recursive calls,
+never pointers into a growing arena. The template is read-only throughout
+parsing and gone before the reviver runs. An empty object needs no lookup.
+Parsing wire text uses the old path.
+
+A prefix of an ordered property list contains distinct keys, except
+for `__proto__` which DD unconditionally appends. A matched name can use
+the existing atom and append a fresh property without scanning a new
+object's prior keys. On any mismatch, use ordinary parsing, interning
+and duplicate replacement from that point onward. Even on a hit, the
+parser consumes the value and delimiters and allocates an independent
+property. Nested values retain the outer object's cursor.
+
+The [fixture](integration/memory_contract.py) tests changed order,
+duplicates, escaped equivalents, an escaped control followed by a raw
+control, empty and numeric names, `__proto__`, nested arrays and objects,
+non-BMP names, revivers, all 14 malformed inputs and successful parsing
+after errors. It keeps the original callback, value, projection and
+stock integrity checks. Run this in both profiles on a disposable tree.
+This is a finite differential suite. DD owns full language and garbage
+collection qualification.
+
+### Reproduce L86
+
+Use the [L84 prerequisites](#reproduce-the-text-comparison) and the
+same stock executable and private source archives. Keep the experimental
+SQLite implementation at `0b59d9ec11bb390b5074ac09f254c8b7a99b222d`.
+The other source references remain those of L83. For each of -O0 and
+-O2, set GOOSE_OPT and CPUS as for L84, then use a fresh output directory.
+
+```bash
+export GOOSEW_DAEMON=0
+bench=integration/bench_reads.py
+out=$(mktemp -d)
+deps=(../goose-sqlite ../goose-codecs ../goose-https)
+for variant in direct direct-keys direct-timed direct-keys-timed direct-keys-counted; do
+  python3 "$bench" build "$variant" "${deps[@]}" "$out/$variant" --batched-sqlite || exit 1
+done
+git -C ../goose-sqlite show 80d881be842827508e49fe9587f4e00c6d9c0988:scripts/reference.sh >"$out/reference.sh"
+source "$out/reference.sh"
+/usr/bin/python3 -B integration/memory_contract.py "$STOCK_DD" "$out/direct-keys"
+base=(/usr/bin/python3 -B "$bench" run "$STOCK_DD")
+runner=(taskset -c "$CPUS" "${base[@]}" "$out/direct" "$out/direct-keys")
+"${runner[@]}" --nearby
+"${runner[@]}" --frames 33
+"${runner[@]}" --frames 1
+"${runner[@]}" --nearby
+"${runner[@]}" --nearby
+for pair in 1 2; do
+  taskset -c 4 "${base[@]}" "$out/direct-timed" "$out/direct-keys-timed" --diagnostic
+  taskset -c 4 "${base[@]}" "$out/direct-keys-timed" "$out/direct-timed" --diagnostic
+done
+taskset -c 4 "${base[@]}" "$out/direct-timed" "$out/direct-keys-counted" --diagnostic --verify-keys
+```
+
+The measured direct control and its timed variant were the unchanged
+L84 binaries. [L86.tsv](L86.tsv) records hashes, timings and separately
+traced reads and mappings. A, C and D are the nearby series. B is the
+ordinary 33-frame run. The single-frame series is separate. All keep
+the live reader, three-way rotation and 93 checked warm requests per
+arm. The two Goose arms made identical measured reads and mappings for
+all cases. Local AMD EPYC 9V74, CPUs 0,1 fast and 2,3 release, with
+other local builds and benchmarks sometimes overlapping.
+
+[Diagnostic timings](L86-snapshot.tsv) use CPU 4 alone in four paired
+runs per profile with the L83 component definitions. Reverse trials are
+relabeled by executable hash. These eleven-turn medians include local
+scheduling noise and are separate from HTTP performance. The additional
+counted build must report 2997 hits out of 3002 names on each of 13
+snapshots per profile. Two outer names and the first three item names
+take the ordinary path. Every later item reuses its three names. The
+counter build is excluded from all timing tables. An uncounted binary
+must fail the counter gate.
+
+### L86 decision
+
+Both direct profiles passed the exact counter and stock Memory checks.
+An uncounted fast diagnostic failed --verify-keys with no key records.
+For release, the median of four parse medians dropped from 2.154 to
+1.746 ms, winning three pairs. Fast rose from 2.219 to 2.529 ms, winning
+two. These parser times include object construction. Do not equate
+them to the cost of the skipped lookups alone.
+
+For each 1000-field, 33-frame request below, the figures show
+**L86 / L84 / stock DD**. The first two share one experimental provider.
+Rates use sequential request times. The independent stock executable
+served the same guest and response body.
+
+| Build | Run | p50 (ms) | p95 (ms) | Sequential req/s |
+|---|---|---:|---:|---:|
+| `-O0` | A | 12.49 / 13.635 / 5.516 | 20.433 / 19.27 / 8.521 | 79.17 / 69.47 / 155.11 |
+| `-O0` | B | 12.156 / 13.665 / 4.995 | 19.596 / 19.845 / 8.472 | 79.21 / 69.23 / 162.72 |
+| `-O0` | C | 12.261 / 14.317 / 4.372 | 20.213 / 25.621 / 28.328 | 77.3 / 60.58 / 124.17 |
+| `-O0` | D | 13.333 / 13.638 / 5.19 | 22.849 / 20.966 / 8.091 | 68.72 / 69.15 / 188.35 |
+| `-O2` | A | 13.101 / 12.175 / 6.634 | 25.115 / 19.038 / 8.727 | 62.42 / 79.01 / 150.54 |
+| `-O2` | B | 13.293 / 13.107 / 4.798 | 18.945 / 19.136 / 7.956 | 74.9 / 74.06 / 193.66 |
+| `-O2` | C | 11.916 / 12.707 / 4.91 | 16.953 / 20.005 / 7.46 | 80.3 / 72.79 / 185.89 |
+| `-O2` | D | 11.033 / 12.324 / 5.793 | 20.631 / 20.27 / 10.447 | 79.43 / 77.99 / 159.84 |
+
+At 997 fields, L86 improved p50 in all six pairs against L84, but
+release lost on p95 in all three. At 257 fields, fast lost on p50
+in all three and release won all three. Per 1000-field series above,
+release p95 won twice and lost twice. Aggregate release rate (equal
+request counts) was 73.5 versus 75.9 versus 170.6 requests/s. Fast
+was 75.8 versus 66.9 versus 154.1. The single-frame release point and
+list smoke tests still beat stock on p50, p95 and rate. No broader
+claim follows. Keep L86 isolated. A parser gain did not close the
+whole-request gap.
+
+The SQLite owner's [phase handoff](https://github.com/mewhhaha/goose-sqlite/blob/475b8dd6777bdbc4384dab0c4ec7a0e0c6b2b49b/PERFORMANCE.md#storage-phase-probe)
+uses a different provider. That standalone 212025-byte snapshot measured
+2.83 ms row lookup and projection, 1.81 ms in the rest of the bound
+query and 0.09 ms DD row decoding. SQLite owns row projection and query
+framing. Do not combine those timings with L86 or promote a provider
+from this benchmark. DD owns adoption and VM validation. The next
+useful comparison needs the guest and the provider together with
+unchanged wire bytes and a control for each component.

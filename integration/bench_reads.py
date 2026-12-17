@@ -50,9 +50,14 @@ def measure(args):
                     events = []
                     status,_,_ = io.run(root,exe,False,mode,size,files,args.frames,None,11,events=events)
                     assert status==200
+                    counts = []
+                    if args.verify_keys and mode=="default" and name=="candidate":
+                        counts = [line.split() for line in events if line.startswith(b"KEYS ")]
+                        assert counts == [[b"KEYS",b"3002",b"2997"]]*13,counts[:2]
+                        print("verified 2997 of 3002 member names reused on each of 13 snapshots")
                     sends = [line.split() for line in events if line.startswith(b"SEND ")]
                     reads = [line.split() for line in events if line.startswith(b"READ ")]
-                    assert len(events)==len(sends)+len(reads) and len(reads)==13,events[:3]
+                    assert len(events)==len(sends)+len(reads)+len(counts) and len(reads)==13,events[:3]
                     rows = []
                     for fields in reads[2:]:
                         assert len(fields)==9,fields
@@ -106,7 +111,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command",required=True)
     build = commands.add_parser("build")
-    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-timed"))
+    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-timed","direct-keys","direct-keys-timed","direct-keys-counted"))
     build.add_argument("--batched-sqlite",action="store_true",help="use the pinned experimental pager only in this benchmark")
     for name in ("checkout","codecs","https","output"):
         build.add_argument(name,type=Path)
@@ -120,7 +125,10 @@ if __name__=="__main__":
     mode.add_argument("--published",type=Path)
     mode.add_argument("--diagnostic",action="store_true")
     mode.add_argument("--batched-sqlite",action="store_true",help="verify the new WAL transfer shape against the previous pager")
+    run.add_argument("--verify-keys",action="store_true",help="require a direct-keys-counted diagnostic candidate")
     args = parser.parse_args()
+    if args.command=="run" and args.verify_keys and not args.diagnostic:
+        parser.error("--verify-keys requires --diagnostic")
     if args.command=="build":
         import full_dd_native
         args.persist = args.deployment = True

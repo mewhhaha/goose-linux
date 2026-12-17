@@ -139,8 +139,20 @@ def json_edges(stock, exe):
  for(const item of additional) {
    try { JSON.parse(item); } catch(e) { if(e.name==="SyntaxError") errors++; }
  }
+ // Repeat a key prefix, then change its order or spelling. Include
+ // nested values so the next object completes before the outer one.
+ const shapes=JSON.parse('[{"a":1,"b":2},{"a":3,"b":4,"a":5},{"a":6,"\\u0062":7},'+
+  '{"b":8,"a":{"a":9,"b":10}},{"a":false,"b":null},{"a":true,"b":[]}]');
+ const special=JSON.parse('[{"__proto__":9,"2":3,"":1},{"__proto__":2,"2":5,"":4}]');
+ const names=JSON.parse('[{"\\u0061":0,"\\u0001":1},{"a":1,"\\u0001":2},{"🪿":4},{"🪿":5}]');
+ const bad=['[{"a":1},{"a":}]','[{"abc":1},{"abc":1,}]','[{"\\u0001":1},{"\u0001":0}]',
+  '[{"a":1},{"a":false "a":1}]','[{"a":1},{"a" 2}]'];
+ for(const item of bad) {
+   try { JSON.parse(item); } catch(e) { if(e.name==="SyntaxError") errors++; }
+ }
  return Response.json([text,v,errors,result.n,result.k,result.__proto__.ok,result.nested[0].n,
-                       Object.keys(result),tail[many],tail[""],tail.emoji,JSON.parse(doc).n]);
+                       Object.keys(result),tail[many],tail[""],tail.emoji,JSON.parse(doc).n,
+                       shapes,special[1].__proto__,Object.keys(special[1]),names]);
 }};'''
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -159,8 +171,12 @@ def json_edges(stock, exe):
                     for _ in range(3):
                         status,body = io.call(port,"read")
                         assert status==200 and json.loads(body)==[
-                            value,value,9,"last!","winner",True,"child!",
-                            ["1","2","n","k","__proto__","nested"],"long","empty","🪿","last"
+                            value,value,14,"last!","winner",True,"child!",
+                            ["1","2","n","k","__proto__","nested"],"long","empty","🪿","last",
+                            [{"a":1,"b":2},{"a":5,"b":4},{"a":6,"b":7},
+                             {"b":8,"a":{"a":9,"b":10}},{"a":False,"b":None},{"a":True,"b":[]}],
+                            2,["2","__proto__",""],
+                            [{"a":0,"\x01":1},{"a":1,"\x01":2},{"🪿":4},{"🪿":5}]
                         ],(status,body[-100:])
                     print("JSON text and errors","stock" if reference else "direct",status,flush=True)
 

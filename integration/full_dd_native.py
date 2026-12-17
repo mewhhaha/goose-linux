@@ -88,14 +88,18 @@ def check(args, revision, save=None, *, read_build=None):
                 import read_cost
                 live_registered.install_snapshot(tree)
                 read_cost.install_scope(tree)
-                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-timed"):
+                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-timed","direct-keys","direct-keys-timed","direct-keys-counted"):
                     import js_strings
                     js_strings.install(tree)
                     if read_build is not None and read_build.variant.startswith("direct"):
                         js_strings.direct(tree)
-                if read_build is not None and read_build.variant in ("timed","timed-before","direct-timed"):
+                        if read_build.variant.startswith("direct-keys"):
+                            js_strings.repeated(tree)
+                if read_build is not None and read_build.variant in ("timed","timed-before","direct-timed","direct-keys-timed","direct-keys-counted"):
                     import read_profile
                     read_profile.install(tree)
+                    if read_build.variant == "direct-keys-counted":
+                        read_profile.key_counts(tree)
             if exercise:
                 http_registration.wire_store(work,tree)
             live_registered.watch_sql(tree)

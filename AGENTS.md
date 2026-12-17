@@ -198,3 +198,10 @@ tail latency in both profiles. Next separate VM object construction
 from string decoding using the same snapshots. Preserve full parse,
 GC, reviver and property behavior. Coordinate SQL row costs with the
 provider and let DD own adoption of any interpreter changes.
+
+Use L86 only to measure guest work. Require the exact 3002/2997 member
+counts separately from HTTP timings. Keep the L84 control, stock behavior
+and negative check. Before changing the DD VM, require consumer-owned
+language and GC validation and repeatable whole-request improvement.
+Coordinate projection and bound-query costs with the SQLite owner. No
+provider or default change follows from a faster isolated measurement.
