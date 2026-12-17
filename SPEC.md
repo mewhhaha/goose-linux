@@ -2887,3 +2887,81 @@ per warm request. This is 42 complete WAL prefix scans over 32 shards.
 The JS change leaves those counts unchanged. Stock showed zero read
 calls in that warm window. Keep mmap accounting separate and validate
 the entire committed prefix within the original reader lifetime.
+
+## L83 — Batched WAL reads and snapshot cost attribution
+
+Use the L82 build flags and histories, plus SQLite implementation
+`0b59d9ec11bb390b5074ac09f254c8b7a99b222d`. See the separate
+[provider handoff](https://github.com/mewhhaha/goose-sqlite/blob/26f7194c581551af34bb733bb960e7582a379db6/LINUX_ABI.md).
+Only the isolated performance builder accepts this extra pin. The
+ordinary registration and release gates retain their previous providers.
+Do not promote a performance build based on the read test. No signed
+write, interruption or lifecycle qualification is implied.
+
+Build as in L82 with a new output directory. Both candidates below
+include the text change. Compare provider revisions with identical VM,
+guest, scheduler, transfer, 22 bindings and v1 scope. The timed pair
+instead holds the new SQLite pin fixed and varies only the text path.
+
+```bash
+export GOOSEW_DAEMON=0 GOOSE_OPT=-O0
+bench=integration/bench_reads.py
+out=$(mktemp -d)
+deps=(../goose-sqlite ../goose-codecs ../goose-https)
+python3 "$bench" build candidate "${deps[@]}" "$out/old"
+for variant in candidate timed-before timed; do
+  python3 "$bench" build "$variant" "${deps[@]}" "$out/$variant" --batched-sqlite || exit 1
+done
+git -C ../goose-sqlite show 80d881be842827508e49fe9587f4e00c6d9c0988:scripts/reference.sh >"$out/reference.sh"
+source "$out/reference.sh"
+runner=(taskset -c 0,1 /usr/bin/python3 -B "$bench" run "$STOCK_DD")
+for frames in 1 33; do
+  "${runner[@]}" "$out/old" "$out/candidate" --batched-sqlite --frames "$frames"
+done
+"${runner[@]}" "$out/old" "$out/candidate" --batched-sqlite --scope
+/usr/bin/python3 -B integration/memory_contract.py "$STOCK_DD" "$out/candidate"
+"${runner[@]}" "$out/timed-before" "$out/timed" --diagnostic
+```
+
+The uninstrumented comparison requires all HTTP bodies and statuses.
+The tracer separately counts successful WAL reads and the sum of
+successful read-only shared mapping lengths. Require 7, 61 or 224 base
+pages per point, full snapshot or list respectively. For 33 retained
+frames require exactly one 131072-byte mapping per scan on the new
+provider and none with one frame. Across 42 ordinary list statements
+require 42 complete prefixes and headers. With the optional scope,
+require 32 prefixes and 42 headers. Every prefix includes each 4120-byte
+frame. No prefix survives unlock. Requested map lengths can overlap and
+do not measure physical device I/O. Tests retain the generation, socket
+and ownership checks. No request option in DD selects a benchmark mode.
+
+### Snapshot breakdown
+
+[Per-run component medians](L83-snapshot.tsv) use fresh processes,
+eleven warm turns after two initial reads, three trials per profile,
+with the second trial in reverse order. For the reverse trial invert
+the timed arguments above and read labels in argument order. Check
+the exact 212025-byte snapshot and four validated fragments on every
+successful turn. A missing measurement fails the diagnostic. Values
+below are medians of the three run medians in milliseconds on a shared
+EPYC 9V74. All use 33 frames, 1000 fields and the same new SQLite pin.
+
+| Build and staged text | SQL | JSON format | Dispatch | Receive tail | UTF-16 | JSON parse | Whole guest outside RPC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fast, previous | 6.190 | 0.794 | 0.213 | 0.072 | 2.300 | 7.691 | 12.916 |
+| Fast, L82 | 4.614 | 0.482 | 0.207 | 0.057 | 0.946 | 3.135 | 6.121 |
+| Release, previous | 4.986 | 0.448 | 0.207 | 0.078 | 1.272 | 4.792 | 8.155 |
+| Release, L82 | 3.528 | 0.458 | 0.175 | 0.054 | 1.347 | 4.335 | 7.972 |
+
+SQL times dd_db_query including result materialization. Formatting runs
+from reading the version through appending the closing JSON. Dispatch
+times send_snapshot, including descriptor lookup and polling, per-part
+ownership checks, copies and queue publication. The receive tail starts
+after the first packet arrives and includes waiting for the remaining
+parts and assembly. It overlaps dispatch. Queue delays before the first
+packet are part of the RPC residual. UTF-16 conversion and the JSON
+parser on that exact string are subsets of guest time. Never sum these
+columns. The server and guest use local durations, without assuming
+synchronized clock origins. The release parser improved in these trials,
+but conversion and total guest time varied. SQL and formatting code did
+not change in the text comparison. Their spread illustrates host noise.

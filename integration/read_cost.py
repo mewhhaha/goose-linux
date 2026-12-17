@@ -172,7 +172,7 @@ def serve(binary,root,reference,trace,scoped=False,events=None):
         assert not reference
         args.append("--test-scoped-list")
     if trace:
-        args = ["/usr/bin/strace","-qq","-ff","-yy","-s","0","-e","trace=pread64,read","-o",trace/"calls",*args]
+        args = ["/usr/bin/strace","-qq","-ff","-yy","-s","0","-e","trace=pread64,read,mmap","-o",trace/"calls",*args]
     env = {"DD_SCRIPTW_NATIVE":"0","PATH":os.environ["PATH"]} if reference else {}
     with live.ev.adopt_orphans(), subprocess.Popen(args,cwd=root,env=env,start_new_session=True,
             stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
@@ -211,7 +211,7 @@ def offsets(folder):
     return marks
 
 
-def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=None,durations=None):
+def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=None,durations=None,wal_maps=None):
     with tempfile.TemporaryDirectory() as tmp:
         if trace:
             trace = Path(tmp)/"trace"
@@ -257,6 +257,13 @@ def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=
                     first = status
                 assert first == status
             if trace:
+                if wal_maps is not None:
+                    for log,end in offsets(trace).items():
+                        for line in log.read_bytes()[before.get(log,0):end].splitlines():
+                            if (line.startswith(b"mmap(") and b"/state/shard-" in line
+                                    and b".db-wal>" in line and b" = -" not in line):
+                                assert b"PROT_READ, MAP_SHARED," in line and b", 0x1000)" in line,line
+                                wal_maps.append(int(line.split(b", ")[1]))
                 return status,io_counts(trace,before),cold_counts
     if durations is not None:
         durations.extend(samples)

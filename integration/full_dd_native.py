@@ -48,9 +48,15 @@ def imports(module, missing):
 # Keep the exact L70 control in sql_registration. The ordinary paired
 # server uses the indexed owner. Historical negative controls stay pinned.
 INDEXED = "80d881be842827508e49fe9587f4e00c6d9c0988"
+# Paired performance builds only. Preserve the existing conformance pins.
+PROFILE_SQLITE = "0b59d9ec11bb390b5074ac09f254c8b7a99b222d"
 
 
 def check(args, revision, save=None, *, read_build=None):
+    if read_build is not None:
+        assert revision in (INDEXED,PROFILE_SQLITE) and save is None
+        assert args.persist and args.deployment
+
     checkout, codecs, https = args.checkout, args.codecs, args.https
     sockets, callbacks = args.sockets, args.callbacks
     exercise, persist = args.exercise_js or args.deployment, args.persist
@@ -78,7 +84,7 @@ def check(args, revision, save=None, *, read_build=None):
             import live_registered
             (work/"persistent-test").touch()
             live_registered.install(tree)
-            if revision == INDEXED:
+            if revision == INDEXED or read_build is not None:
                 import read_cost
                 live_registered.install_snapshot(tree)
                 read_cost.install_scope(tree)
@@ -123,7 +129,6 @@ def check(args, revision, save=None, *, read_build=None):
             if read_build is not None:
                 # The isolated performance selector has no release status.
                 # Never reach it from the normal conformance CLI or CI.
-                assert persist and args.deployment and revision == INDEXED and save is None
                 with server.open("rb") as src, read_build.output.open("xb") as out:
                     shutil.copyfileobj(src,out)
                 read_build.output.chmod(0o700)

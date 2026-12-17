@@ -29,9 +29,14 @@ def measure(args):
             raise SystemExit("unrecognized L80 executable")
         arms.append(("published",args.published))
     assert checked(args.before)!=checked(args.candidate)
+    if args.scope:
+        if not args.batched_sqlite:
+            raise SystemExit("--scope requires --batched-sqlite")
+        arms.append(("scoped",args.candidate))
+    print("frames per shard",args.frames)
     print("logical CPUs",sorted(os.sched_getaffinity(0)),flush=True)
     for mode,size in (("point",1000),("default",1000),("list",100000)):
-        if args.diagnostic and mode=="point":
+        if (args.diagnostic and mode=="point") or (args.scope and mode!="list"):
             continue
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -39,23 +44,37 @@ def measure(args):
             if args.diagnostic:
                 for name,exe in arms[1:3]:
                     events = []
-                    status,_,_ = io.run(root,exe,False,mode,size,files,33,None,11,events=events)
-                    assert status==200 and len(events)==13
+                    status,_,_ = io.run(root,exe,False,mode,size,files,args.frames,None,11,events=events)
+                    assert status==200
+                    sends = [line.split() for line in events if line.startswith(b"SEND ")]
+                    reads = [line.split() for line in events if line.startswith(b"READ ")]
+                    assert len(events)==len(sends)+len(reads) and len(reads)==13,events[:3]
                     rows = []
-                    for line in events[2:]:
-                        fields = line.split()
-                        assert len(fields)==5 and fields[0]==b"READ",line
+                    for fields in reads[2:]:
+                        assert len(fields)==9,fields
                         row = list(map(int,fields[1:]))
                         assert min(row)>=0 and row[3]>0
-                        rows.append(row)
-                    print("diagnostic",mode,name,"guest/RPC residual/bridge/SQL median ms",
+                        if mode=="default":
+                            assert min(row[4:7])>0 and row[7]==4,row
+                        else:
+                            assert not any(row[4:]),row
+                        rows.append(row[:7])
+                    print("diagnostic",mode,name,"guest/RPC residual/bridge/SQL/widen/parse/fragment tail median ms",
                           *(round(median(v)/1e6,3) for v in zip(*rows)),flush=True)
+                    if mode=="default":
+                        assert len(sends)==13 and all(len(f)==4 and int(f[3])==212025 for f in sends),sends[:2]
+                        timings = [list(map(int,f[1:3])) for f in sends[2:]]
+                        assert min(map(min,timings))>0
+                        print("host",name,"JSON encoding / fragment dispatch median ms",
+                              *(round(median(v)/1e6,3) for v in zip(*timings)),flush=True)
+                    else:
+                        assert not sends
                 continue
             pooled = {name:[] for name,_ in arms}
             for i in range(len(arms)):
                 for name,exe in arms[i:]+arms[:i]:
                     values = pooled[name]
-                    status,pair,cold = io.run(root,exe,name=="stock",mode,size,files,33,None,31,durations=values)
+                    status,pair,cold = io.run(root,exe,name=="stock",mode,size,files,args.frames,None,31,scoped=name=="scoped",durations=values)
                     assert status==200 and len(values)==31*(i+1)
                     print("cohort",i,mode,name,"first ms",cold,"warm p50/p95 ms",pair,flush=True)
             for name,exe in arms:
@@ -63,8 +82,16 @@ def measure(args):
                 print("series",mode,name,len(times),"p50/p95 ms, sequential req/s",
                       round(median(times),3),round(times[ceil(.95*len(times))-1],3),
                       round(1000*len(times)/sum(times),2),flush=True)
-                status,counts,_ = io.run(root,exe,name=="stock",mode,size,files,33,True,4)
+                maps = []
+                status,counts,_ = io.run(root,exe,name=="stock",mode,size,files,args.frames,True,4,scoped=name=="scoped",wal_maps=maps)
                 assert status==200
+                if args.batched_sqlite and name!="stock":
+                    statements = 42 if mode=="list" else 1
+                    scans = 32 if name=="scoped" else statements
+                    assert counts[1]==4*4096*dict(point=7,default=61,list=224)[mode],counts
+                    assert maps==([131072]*(4*scans) if name!="before" and args.frames==33 else []),maps
+                    assert counts[3]+sum(maps)==4*(statements*32+scans*args.frames*4120),counts
+                print("WAL maps",mode,name,"calls/request, logical bytes/request",len(maps)/4,sum(maps)/4,flush=True)
                 print("trace",mode,name,"base calls/bytes, WAL calls/bytes per request",
                       [v/4 for v in counts],flush=True)
 
@@ -76,19 +103,25 @@ if __name__=="__main__":
     commands = parser.add_subparsers(dest="command",required=True)
     build = commands.add_parser("build")
     build.add_argument("variant",choices=("before","candidate","timed-before","timed"))
+    build.add_argument("--batched-sqlite",action="store_true",help="use the pinned experimental pager only in this benchmark")
     for name in ("checkout","codecs","https","output"):
         build.add_argument(name,type=Path)
     run = commands.add_parser("run")
     for name in ("stock","before","candidate"):
         run.add_argument(name,type=Path)
+    run.add_argument("--frames",type=int,choices=(1,33),default=33)
+    run.add_argument("--scope",action="store_true",help="add the same batched ELF with --test-scoped-list, list only")
     mode = run.add_mutually_exclusive_group()
     mode.add_argument("--published",type=Path)
     mode.add_argument("--diagnostic",action="store_true")
+    mode.add_argument("--batched-sqlite",action="store_true",help="verify the new WAL transfer shape against the previous pager")
     args = parser.parse_args()
     if args.command=="build":
         import full_dd_native
         args.persist = args.deployment = True
         args.sockets = args.callbacks = args.exercise_js = False
-        full_dd_native.check(args,full_dd_native.INDEXED,read_build=args)
+        pin = full_dd_native.PROFILE_SQLITE if args.batched_sqlite else full_dd_native.INDEXED
+        print("read provider",pin,flush=True)
+        full_dd_native.check(args,pin,read_build=args)
     else:
         measure(args)
