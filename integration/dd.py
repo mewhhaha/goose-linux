@@ -11,7 +11,7 @@ REV = "ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae"
 SHA = "abc1b96ae7ce0fb84e089784c224b0df8a245bd7c0c85ed899104c989a560f67"
 
 
-def prepare(stage):
+def unpack_dd(stage):
     OUT.mkdir(exist_ok=True)
     path = OUT / "dd.tar.gz"
     if not path.exists():
@@ -25,15 +25,23 @@ def prepare(stage):
         raise SystemExit("unverified DD archive")
     with tarfile.open(path) as a:
         a.extractall(stage, filter="data")
-    dd = stage / f"dd-{REV}"
-    src = dd / "src"
+    return stage / f"dd-{REV}"
+
+
+def install_tcp(src):
     (src / "linux").symlink_to(ROOT / "src/linux")
-    shutil.copyfile(ROOT / "integration/dd_host.goose", src / "dd_host.goose")
     tcp = src / "platform/tcp.goose"
     old = tcp.read_text()
     tcp.write_text(old[:old.index("// The native layer")] +
                    (ROOT / "integration/tcp.goose").read_text() + "\n" +
                    old[old.index("// A queued"):old.index("// Drain notifications")])
+
+
+def prepare(stage):
+    dd = unpack_dd(stage)
+    src = dd / "src"
+    install_tcp(src)
+    shutil.copyfile(ROOT / "integration/dd_host.goose", src / "dd_host.goose")
 
     # The pinned tree imports the Scriptw compiler and DD's storage singleton
     # even for the interpreted path. Select only the interpreter functions and

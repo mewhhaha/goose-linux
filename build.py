@@ -143,7 +143,7 @@ def install_runner_bindings(wtime_root):
         runner.write((ROOT / "support/scheduler.goose").read_bytes())
 
 
-def build(stage, sources, native_runner=False):
+def build(stage, sources, native_runner=False, large_host=False):
     install_runner_bindings(stage / f"wtime-{REV}")
     goosew = str(stage / GOOSE / "bin/goosew")
     bootstrap = str(stage / "wtime-aot")
@@ -151,6 +151,18 @@ def build(stage, sources, native_runner=False):
     spec = importlib.util.spec_from_file_location("wtime_build", script)
     wtime = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wtime)
+    # Large compiler hosts include DD's bundled Scriptw compiler. goosew
+    # partitions memory64 virtual space into fixed allocation regions.
+    if large_host:
+        wtime.AOT_PAGES = "4194304"
+        # Only the private build-time linker decodes the trusted DD host.
+        # DD's own config_untrusted_worker and runtime limits stay intact.
+        limits = stage / f"wtime-{REV}/src/types/features.goose"
+        original = limits.read_text()
+        field = "max_instructions: i64 = 10000000,"
+        if original.count(field) != 1:
+            raise SystemExit("unexpected private decoder configuration")
+        limits.write_text(original.replace(field, "max_instructions: i64 = 16000000,"))
 
     cache = OUT / "cache"
     cache.mkdir(exist_ok=True)
@@ -159,7 +171,7 @@ def build(stage, sources, native_runner=False):
     for source in sources:
         wasm = OUT / (source.stem + ".wasm")
         elf = OUT / (source.stem + ".elf")
-        pages = "8388608" if native_runner else "65536"
+        pages = "8388608" if native_runner else "1048576" if large_host else "65536"
         flags = ["--target", "wasm-direct", "--wasm-memory64", "--wasm-max-pages",
                  pages, "--cache-dir", str(cache), OPT, "-o", str(wasm)]
         if native_runner:
@@ -175,6 +187,8 @@ def build(stage, sources, native_runner=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--large-host", action="store_true",
+                        help="use larger sparse regions for the trusted host and its build-time linker")
     parser.add_argument("--native-runner", action="store_true",
                         help="build the pinned Linux x64 wtime Store runner for trusted image tests")
     parser.add_argument("sources", nargs="*", type=Path)
@@ -193,7 +207,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=OUT) as directory:
         stage = Path(directory)
         unpack(stage)
-        build(stage, args.sources, args.native_runner)
+        build(stage, args.sources, args.native_runner, args.large_host)
 
 
 if __name__ == "__main__":

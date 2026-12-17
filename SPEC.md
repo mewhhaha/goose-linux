@@ -681,3 +681,32 @@ once those dependencies can run on direct AOT. Keep HTTP policy in DD.
 The private codecs consumer can archive this pin with read-only Contents
 access and reuse transport.stage and transport_check.lifecycle. Linux CI
 requires no codecs access. Cross-repository results are separate.
+
+### L23. Full DD link gate
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O0 python3 integration/full_dd.py`
+and repeat with -O2. The command must fail while the production server
+cannot link. Use the pinned unmodified DD archive and its own
+prepare-scriptw.py with its verified cb962733 compiler. Materialize
+the generated source links before invoking build.py to keep imports
+relative to the prepared compiler tree.
+
+CI uses --check-blocker as a **negative control**. Require a fresh
+direct Wasm module, the specific unsupported env.sql_open(i64,i64)
+returning i64, and no ELF. Emit a blocked warning and reject any changed
+diagnosis. Neither that control nor a successful link establishes server
+runtime parity. Inspecting the memory64 module also shows SQL statement
+and observer functions, native guest steps and interrupts, HTTP transfers,
+crypto, encoding and POSIX process and socket bridges. The SQL handle
+owns transactions and statement lifetime. A Linux file descriptor cannot
+satisfy it. Keep that integration in goose-sqlite and test DD's actual
+event loop against the supported read-only projection separately.
+
+The explicit --large-host profile reserves 64 GiB of sparse memory64
+address space for compiler-bearing hosts and 256 GiB for the ephemeral
+x64 linker. The original optimized link exhausted a Goose allocation
+region. After resolving that, the build-time wtime decoder rejected the
+trusted module above ten million instructions. Limit that decoder to
+sixteen million instructions for this profile only. This change does
+not affect deployed guest configuration, execution fuel, user input
+limits or the standard host profile.
