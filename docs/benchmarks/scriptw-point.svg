@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="298" viewBox="0 0 960 298" role="img" aria-labelledby="title description">
+<title id="title">Scriptw · Memory point read</title>
+<desc id="description">L80, wall latency over 31 warm HTTP requests. Fast -O0 Goose 3.414 ms, Stock DD 13.643 ms. Release -O2 Goose 1.751 ms, Stock DD 11.014 ms.</desc>
+<rect width="960" height="298" rx="16" fill="#0b1830"/>
+<g font-family="DejaVu Sans, Arial, sans-serif" fill="#f4f8ff">
+<text x="27" y="38" text-anchor="start" font-weight="700" font-size="25" fill="#f4f8ff">Scriptw · Memory point read</text>
+<text x="28" y="66" text-anchor="start" font-weight="400" font-size="17" fill="#d1e0f6">1,000 fields   /   33 WAL frames per shard   /   Lower is better</text>
+<text x="931" y="39" text-anchor="end" font-weight="700" font-size="17" fill="#a3ff6c">Warm p95 · ms</text>
+<path d="M295.0 86 V258" stroke="#8da5c4" stroke-width="1"/>
+<text x="295.0" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">0</text>
+<path d="M427.75 86 V258" stroke="#334964" stroke-width="1"/>
+<text x="427.75" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">4</text>
+<path d="M560.5 86 V258" stroke="#334964" stroke-width="1"/>
+<text x="560.5" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">8</text>
+<path d="M693.25 86 V258" stroke="#334964" stroke-width="1"/>
+<text x="693.25" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">12</text>
+<path d="M826.0 86 V258" stroke="#334964" stroke-width="1"/>
+<text x="826.0" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">16</text>
+<text x="27" y="129" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">Fast -O0</text>
+<text x="278" y="113" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
+<rect x="295" y="93" width="113.302" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="112" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">3.414</text>
+<text x="278" y="145" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
+<rect x="295" y="125" width="452.777" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="144" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">13.643</text>
+<path d="M27 164 H934" stroke="#30455f"/>
+<text x="27" y="212" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">Release -O2</text>
+<text x="278" y="196" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
+<rect x="295" y="176" width="58.111" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="195" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">1.751</text>
+<text x="278" y="228" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
+<rect x="295" y="208" width="365.527" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="227" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">11.014</text>
+</g>
+</svg>
