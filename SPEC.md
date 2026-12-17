@@ -3469,3 +3469,50 @@ Both direct profiles passed all six checks in tests/test_linux.py. The
 kernel trace includes nonblocking IPv6 connect to ::1. Each family
 exercises backlog, ephemeral ports, accept, SO_ERROR, partial writes
 under pressure, EOF and cleanup.
+
+### Stopped-copy restore of standalone DD
+
+Local Linux x86-64 evidence for [DD c4e1f0b](https://github.com/mewhhaha/dd/blob/c4e1f0bf972bf86fe84156d5d6abc2f21f774f16/docs/development.md#deployment-size-and-backups)
+with its pinned providers (Linux dc6550a, SQLite 603c141, codecs 96d14e9,
+HTTPS f529032). Run `./build.sh test-goose-server` and then
+`GOOSE_OPT=-O0 ./build.sh test-goose-server`, saving each build separately.
+Both suites passed using goosew v2026.6-2 direct memory64 Wasm and
+wtime-aot v0.17.0 bootstrapping DD's 97083c2 linker. Both server ELFs
+had no interpreter or dynamic section.
+
+| Profile | Wasm bytes | Static ELF bytes | ELF SHA-256 |
+|---|---:|---:|---|
+| Release | 29,059,668 | 70,495,486 | `21438ffce64d3180411dc2567fa2a9f4dd22fccb3d970adcf64e789460c2a238` |
+| Fast | 12,315,950 | 28,526,542 | `d3905915815ba630751d4ab0f90e18b398aec5ad00ecdb8f51771f27c7d70b73` |
+
+A separate uncommitted loopback harness passed this sequence in each
+profile. The standard DD suite covers same-directory restart.
+
+1. Use DD's `goose_server_worker.js` fixture and the pinned Linux
+   `live_registered.launch` helper with a private temporary directory.
+   Deploy worker `w` twice through authenticated `/v1/deploy`. Versions
+   `one` and `two` each had a 1 MiB comment, distinct 49,728-byte
+   `/asset` and a 36,864-byte private Text module imported and returned
+   at `/module`. Save both IDs. Write text and binary KV and advance
+   Memory to 2. Stop cleanly and wait for exit 0 and worker cleanup.
+2. Copy the directory recursively, omitting only `scriptw-*`. Verify
+   file hashes before first launch. Each backup held 21 files
+   (2,689,968 bytes) including control, cache and three shard databases
+   with WAL and SHM sidecars, plus six SHA-256-checked `dd-object-v1-*`
+   files for source, assets and modules. Two compiled artifacts were excluded.
+3. Move the original aside and restore the backup into a new directory.
+   Verify both admin deployment records, version two and its exact response
+   bytes. Roll back to one via `/v1/admin/rollback` and verify the same
+   fields and responses again. Scriptw reported two compilations and zero
+   hits, then one hit and zero compilations on restart with one still
+   active. KV stayed intact and Memory advanced through 3, 4 and 5.
+4. Restore another copy omitting only one's source object. Its admin
+   readback and rollback both returned 503. Two remained active and
+   served the expected bytes. Stock SQLite 3.53.1 on independent copies
+   confirmed active IDs, KV, Memory and integrity of all five databases.
+   Database integrity alone cannot establish object completeness.
+
+This covers application rollback with the same executable per profile.
+Binary downgrade, online snapshots, crash recovery and device durability
+remain unverified. Keep a fresh-directory test alongside any future
+consumer backup workflow.
