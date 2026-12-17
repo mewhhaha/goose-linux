@@ -208,3 +208,113 @@ for trial in a b; do
     "$out/direct-rows-2" "$out/direct-rows-map-2" >"$out/results-$trial.tsv"
 done
 ```
+
+## L90 — Integrated DD startup
+
+**Keep both artifact integrity passes.** On DD
+[`2ee9304`](https://github.com/mewhhaha/dd/tree/2ee9304f0a3d877faef578594060a46b8b577e1a)
+the largest measured release difference is the time spent producing and
+checking SHA-256 over 7,977,793 bytes. The cold compiler child seals the
+artifact. Its parent independently verifies it before loading. Reopen
+performs only the parent check. The two binaries create **identical**
+Wasm and native image bodies. The standalone provider selections,
+runtime and DD source revisions are unchanged.
+
+[Protocol, checks and reproduction](benchmarks/dd-2ee9304/README.md)
+· [Release records](benchmarks/dd-2ee9304/release.dat)
+· [Fast records](benchmarks/dd-2ee9304/fast.dat).
+These are new local trials following the
+[SQLite handoff](https://github.com/mewhhaha/goose-sqlite/blob/81159ec5abd7eab3f79a14798b11caaec3784d59/DD_INTEGRATED.md).
+Both ordinary standalone binaries matched its recorded ELF hashes.
+Native DD is the same optimized build alongside both direct AOT profiles.
+There is no alternate SQLite arm. Each row uses 24 paired trials.
+
+### Ordinary binaries
+
+Times in **p50 / p95 ms** from launch to successful private readiness,
+then from launch through the first acknowledged public KV write. A fresh
+worker has an offline-seeded catalog and no compiled artifact or shard.
+Reopen uses the same directory after nine writes. No page cache flush.
+
+| Profile | Worker | Native ready | Standalone ready | Native through reply | Standalone through reply |
+|---|---|---:|---:|---:|---:|
+| Release | Fresh | 421.68 / 678.84 | 686.70 / 886.64 | 435.72 / 704.96 | 738.26 / 917.68 |
+| Release | Reopen | 43.74 / 55.68 | 175.40 / 188.86 | 55.32 / 77.25 | 200.61 / 218.64 |
+| Fast | Fresh | 429.46 / 591.10 | 1254.55 / 1404.98 | 446.46 / 609.02 | 1283.12 / 1450.93 |
+| Fast | Reopen | 44.40 / 60.72 | 410.44 / 491.71 | 57.77 / 72.09 | 438.11 / 521.87 |
+
+### Clocked binaries
+
+Cells are **median paired differences in ms**, standalone minus native.
+Compiler work includes Scriptw, wtime decode and validation, and opening
+the native guest from Wasm. The inclusive compiler window also includes
+sealing, image extraction, input, return transfer and waiting for exit.
+Sealing is counted only once when computing readiness. No compiler marks
+occurred on reopen. The full executor interval includes synchronous
+validation, reply and cleanup. Smaller values favor standalone.
+
+| Phase | Release fresh | Release reopen | Fast fresh | Fast reopen |
+|---|---:|---:|---:|---:|
+| Launch to ready, inclusive | 225.19 | 130.40 | 886.10 | 368.86 |
+| Runtime and storage initialization | 8.02 | 6.34 | 7.72 | 6.80 |
+| Active deployment lookup and extraction | 0.13 | 0.13 | 0.13 | 0.13 |
+| Cache miss or disk read | -0.02 | 15.70 | -0.02 | 15.19 |
+| Compiler window, inclusive | 111.66 | — | 484.80 | — |
+| Scriptw compilation | 17.39 | — | 12.48 | — |
+| Wasm engine validation and setup | -24.41 | — | -7.12 | — |
+| Generate native guest | 9.82 | — | 115.71 | — |
+| Combined compiler work | 4.78 | — | 129.79 | — |
+| Extract and serialize image | 2.33 | — | 2.84 | — |
+| Child artifact checksum | 110.99 | — | 342.17 | — |
+| Remaining compiler window | -6.56 | — | -6.17 | — |
+| Parent integrity check | 109.86 | 110.42 | 348.63 | 347.58 |
+| Combined cold checksum stages | 219.83 | — | 691.01 | — |
+| Load native image | -3.29 | -3.84 | -2.51 | -3.06 |
+| Publish template | -0.01 | 0.00 | 0.04 | 0.00 |
+| Persist artifact | 1.76 | — | 4.65 | — |
+| Synchronous executor, inclusive | 6.38 | 5.41 | 7.98 | 7.61 |
+| Spawn within executor | 1.18 | 0.97 | 1.31 | 1.03 |
+| Send through reply within executor | 2.11 | 2.07 | 3.90 | 3.66 |
+
+In release, the cold compiler window was 356.03 ms native and 481.12 ms
+standalone at p50. Actual compiler work was 319.81 and 329.96 ms. The
+paired excess across **both** checksum stages was 219.83 ms, with
+216.08 and 229.63 ms in the two 12-trial blocks. On reopen
+the parent check alone took 4.73 versus 115.77 ms, a paired excess of
+110.42 ms. The corresponding block differences were 110.54 and 110.42 ms.
+The active catalog lookup and extraction differed by less than 0.2 ms
+at the release paired median.
+
+Fast showed two large costs. The combined checksum excess was 691.01 ms
+on a fresh worker and verification alone added 347.58 ms on reopen.
+The cold compiler phases added 129.79 ms, with 115.71 ms in native guest
+generation. The same phase differed by only 9.82 ms at release. The
+fast ordinary paired startup gap was 810.13 ms fresh and 366.60 ms on
+reopen. Both profiles still lose to native DD on these worker cases.
+
+Use the marked results for attribution only. Clock writes, altered code
+layout, scheduling and shared-host variability affect the measurements.
+The release cold ready gap was 290.56 ms in ordinary pairs and 225.19 ms
+in marked pairs. Reopen gave 130.72 and 130.40 ms. The marked standalone
+release reopen p95 rose to 290.08 ms. Do not subtract marked components
+from the ordinary results or treat their sum as a guaranteed speedup.
+
+### Ownership and next gate
+
+DD's [standalone compiler](https://github.com/mewhhaha/dd/blob/2ee9304f0a3d877faef578594060a46b8b577e1a/experiments/standalone/compiler.goose)
+and [install staging](https://github.com/mewhhaha/dd/blob/2ee9304f0a3d877faef578594060a46b8b577e1a/experiments/standalone/stage.py)
+use [DD's own sha256_bytes](https://github.com/mewhhaha/dd/blob/2ee9304f0a3d877faef578594060a46b8b577e1a/src/dd_crypto.goose)
+which copies and pads a full message. Native DD uses
+[EVP SHA-256](https://github.com/mewhhaha/dd/blob/2ee9304f0a3d877faef578594060a46b8b577e1a/host/native/crypto.c).
+The timing includes all hashing and comparison work and does not isolate
+the cost of the allocation alone. The next decision belongs to DD and
+its reviewed digest provider. Compare an existing bounded, incremental
+SHA-256 implementation on this exact input and the full launch gate.
+Preserve both complete checks, private-file validation, atomic writes,
+readiness, compiler isolation and the public result.
+
+The release reopen read phase also cost 15.70 ms extra at paired median.
+It spans private-file checks, resizing, reading and closing. Separately
+measure allocation and the positional syscall before assigning the
+difference to Linux. Loading the validated native image was already faster
+at paired median. No Linux runtime fix is justified by this attribution.
