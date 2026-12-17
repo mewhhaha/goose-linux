@@ -1,0 +1,2 @@
+const MODULE_PART: i64 = 49152;
+const COLD_MAX: i64 = MODULE_PART*48;

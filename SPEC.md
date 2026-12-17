@@ -947,7 +947,7 @@ and checks the resulting static ELF. A worker can only open compiler
 output with a single memory, four validated imports, no start or imported
 tags, and a dd_bridge tag. Failure cannot select the interpreter.
 
-Each of two worker processes owns the entire native module, store,
+Each worker process retains a local module and owns its store,
 stack and snapshot. No peer handle, function pointer or executable
 memory enters the queue. Register the four imports as numbered events
 with a null callback. A call into the ordinary callback mechanism fails.
@@ -960,7 +960,7 @@ The driver tests verify actual executable mapping teardown separately in L29.
 
 Each submission consumes one monotonic lane sequence. A completion must
 match the unique unanswered submission. A resume must also identify the
-currently parked event. The stamp survives cold module assembly and
+currently parked event. The stamp includes the lane and
 never wraps. The test injects stale completions, wrong predecessor
 resumes and duplicates while a real stream suspends five times. DD's
 deadline branch sets an aligned interrupt word per lane in the inherited
@@ -1051,3 +1051,28 @@ range per worker after warmup. Linux procfs including smaps_rollup is
 required. The harness rejects abandoned workers. These are bounded
 observations, not a proof for arbitrary lifetimes. A clean FIN alone
 cannot identify an abandoned request. Its deadline still applies.
+
+## L35 — one native template per immutable route
+
+The C37 paired profile on Linux 71cf57c showed native worker open taking
+240–451 ms versus about 0.4–1.2 ms for guest initialization on three
+fresh restarts. Recompiling the validated module in every process
+dominated first-request cost. L31 and L33 now compile the template in
+DD's preparation step and keep it until after the last worker join.
+The inherited table holds at most eight validated keys, tags and local
+template handles. It relies on the x64 Linux process backend's
+copy-on-write clone, with the same address space layout. The child uses
+DD's peer OPEN to retain a local module and creates its own store,
+snapshot, deadline and continuation state. Every queue submission checks
+for zero module bytes and a null native handle. The interpreted control
+retains bounded cold module framing. Both use the same size limits.
+
+Validate each startup guest in a fresh synchronous worker so its view
+includes that route. Join before adding another route. Reject oversized
+sets and unknown keys. Never evict a published template behind a live
+worker. L33 selects multiple keys and both versions across restarts.
+L34 verifies that execution, cancellation and bounded reuse survive
+that change. This is specific to immutable deployments. A live update
+needs a new, independently validated worker generation and a drain of
+the old one. Moving handles through command packets would couple the
+queue to mutable address-space lifetime and is deliberately excluded.

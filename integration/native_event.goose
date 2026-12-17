@@ -42,7 +42,7 @@ var probing = false;
 
 fn next_command(lane: i64, parked: bool) -> ScriptTask {
     loop {
-        let msg = assemble(lane);
+        let msg = script_receive(lane);
         if msg.key < 0 { assert(!parked); return msg; }
         if msg.lane != lane || msg.stamp%16 != lane { write_stderr("wrong-lane\n"); continue; }
         if msg.stamp <= owned { write_stderr("duplicate\n"); continue; }
@@ -127,3 +127,6 @@ fn check_running(poll: const tcp::PollSet&) {
         }
     }
 }
+
+struct Template { key: i64 = 0, native: i64 = 0, tag: u64 = 0 }
+var inherited: Template[8] = [Template {};8];

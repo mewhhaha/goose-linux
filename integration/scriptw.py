@@ -65,9 +65,11 @@ def worker(src, *, streams, native=False, uuid=False):
         return;
     }
     script_publish(lane,op,io.local_reads""")
-        change("fn script_send(", "fn send_packet(")
-        change("fn script_receive(", "fn receive_packet(")
-        host += (Path(__file__).parent / "module_packets.goose").read_text()
+        host += (Path(__file__).parent / "module_limits.goose").read_text()
+        if not native:
+            change("fn script_send(", "fn send_packet(")
+            change("fn script_receive(", "fn receive_packet(")
+            host += (Path(__file__).parent / "module_packets.goose").read_text()
     else:
         cut("fn script_resume", "// Modes 0/1")
     if not native:

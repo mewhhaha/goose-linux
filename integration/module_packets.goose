@@ -1,8 +1,6 @@
 // Cold modules are sent between turns. A single producer owns a lane,
 // which is empty before this request, apart from at most one eviction.
 // 48 pages plus the invocation fit the 64-entry inbox even before a read.
-const MODULE_PART: i64 = 49152;
-const COLD_MAX: i64 = MODULE_PART*48;
 const CODE_PART: i64 = -4;
 fn script_send(lane: i64, msg: const ScriptTask&) {
     if msg.code_len == 0 { send_packet(lane,msg); return; }
