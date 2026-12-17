@@ -18,7 +18,7 @@ def check(checkout, strict):
         elf = owner.build(work, checkout, tree)
         import dd_link
         owner.register(work, tree, elf)
-        dd.install_completion(tree)
+        dd.bind_server_platform(tree)
         products = work/"toolchain/linux"
         p = subprocess.run([sys.executable,owner.__file__,work,tree],
                            cwd=dd.ROOT, capture_output=True, timeout=300,
@@ -35,6 +35,8 @@ def check(checkout, strict):
         resolved = {}
         for _ in range(dd_link.unsigned(stream)):
             namespace, name = dd_link.vector(stream), dd_link.vector(stream)
+            if (name.startswith(b"posix_") and name != b"posix_pin_cpu") or name == b"process_exit":
+                raise ValueError(("residual platform import", name))
             if stream.read(1) != b"\0" or name in (b"dd_address", b"dd_copy_in", b"dd_copy_out", b"dd_completion_fd", b"dd_notify"):
                 raise ValueError((namespace,name))
             signature = types[dd_link.unsigned(stream)]

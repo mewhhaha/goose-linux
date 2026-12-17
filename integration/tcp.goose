@@ -2,6 +2,7 @@
 import linux.fd;
 import linux.tcp;
 import linux.poll;
+import linux.termination;
 
 fn retry(n: i64) -> bool { n == linux::AGAIN || n == linux::INTR }
 
@@ -28,8 +29,15 @@ fn poll_fds(fds: i64[:], timeout_ms: i64) -> i64 {
     for item in fds {
         if linux::watch(set, descriptor(item), (item >> 32) & 65535) < 0 { return -1; }
     }
+    let stop = termination::event;
+    if stop >= 0 && linux::watch(set, stop, linux::READ) < 0 { return -1; }
     let n = linux::wait(set, timeout_ms);
     if n < 0 { return if n == linux::INTR { 0 } else { -1 }; }
+    if stop >= 0 {
+        let flags = linux::ready(set, fds.len);
+        if flags == linux::READ { return 0; }
+        if flags != 0 { return -1; }
+    }
     for i in fds.len {
         fds[i] = (fds[i] & 0xffffffffffff) | (linux::ready(set, i) << 48);
     }

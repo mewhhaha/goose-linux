@@ -27,7 +27,7 @@ def cut(s, begin, end, text=""):
     return replace(s, block(s, begin, end), text)
 
 
-def loop(src):
+def loop(src, *, shutdown=False):
     dd = (src / "dd_server.goose").read_text()
     # Start from DD's actual state, routing, parser, accept and poll path.
     server = block(dd, "const ROLE_PUBLIC:", "fn env_or") + block(dd, "fn send_json(", "fn server_ready(")
@@ -43,14 +43,15 @@ def loop(src):
     server = replace(server, "        let _idx = pool_add_conn", """        assert(linux::send_buffer(tcp::descriptor(ch),16384) == 0);
         let _idx = pool_add_conn""")
     body = block(dd, "    var poll = tcp::PollSet", "    // Graceful shutdown")
-    # No private listener, temporary deployments, signals or JS runtime.
-    for line in ["        if process::interrupted() { break; }\n",
-                 "        tcp::watch(poll, g_srv.private_listener, false);\n"]:
-        if line not in body:
-            raise ValueError(line)
-        body = body.replace(line, "")
+    # No private listener, temporary deployments or JS runtime.
+    body = replace(body, "        tcp::watch(poll, g_srv.private_listener, false);\n", "")
+    check = "        if process::interrupted() { break; }\n"
+    if body.count(check) != 2:
+        raise ValueError("DD interruption contract changed")
+    if not shutdown:
+        body = body.replace(check, "")
     body = cut(body, "        if g_srv.drain_conn", "        let n = tcp::wait")
-    body = cut(body, "        rt_expire_temporary_workers();", "        if n < 0")
+    body = replace(body, "        rt_expire_temporary_workers();\n", "")
     body = cut(body, "            if h == g_srv.private_listener", "            let cidx")
     body = cut(body, "                if closed && g_pool.conns[cidx].active", "            }\n        }\n        pump_js_http")
     body = replace(body, "js_wait_ms()", "5000")
@@ -125,7 +126,7 @@ def scheduler(src, codecs):
     return s
 
 
-def stage(src, loader, codecs=None, *, native=False, uuid=False):
+def stage(src, loader, codecs=None, *, native=False, uuid=False, shutdown=False):
     worker = (src / "dd_worker.goose").read_text()
     wasm = (src / "dd_wasm.goose").read_text()
     compiler = block(wasm, "const READABLE_JS:", "var g_pool_wasm") + block(wasm, "fn scriptw_compile(", "const DD_LOG")
@@ -134,8 +135,15 @@ def stage(src, loader, codecs=None, *, native=False, uuid=False):
     runtime += block(worker, "fn rt_worker_active", "// --- Static asset lookup")
     runtime += block(worker, "fn scriptw_request(", "// --- Invoke a worker's fetch")
     host = module("scriptw").worker(src, streams=True, native=native, uuid=uuid)
-    server, body = loop(src)
+    server, body = loop(src, shutdown=shutdown)
     driver = (HERE / "event_driver.goose").read_text().replace("// DD_POLL", body)
+    if shutdown:
+        driver = "import platform.process;\n" + replace(driver, "fn main() {",
+                       "fn main() {\n    process::install_signals();")
+        driver = replace(driver, "if served >= expected && g_fetch.active == 0 && pool_active_count(g_pool) == 0 { break; }",
+                         'if served == expected && g_fetch.active == 0 && pool_active_count(g_pool) == 0 { write_stderr("quiescent\\n"); }')
+        driver = replace(driver, "    tcp::close(g_srv.public_listener);",
+                         "    assert(process::interrupted());\n    tcp::close(g_srv.public_listener);")
     entry = src / "event_server.goose"
     entry.write_text("\n".join([host, compiler, runtime, connection(src), server,
                                 scheduler(src, codecs), loader, driver]))

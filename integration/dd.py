@@ -46,6 +46,25 @@ def install_completion(src):
 
 def install_tcp(src):
     (src / "linux").symlink_to(ROOT / "src/linux")
+    bind_server_platform(src)
+
+
+def bind_server_platform(src):
+    """For a staged command with this revision of src/linux already present."""
+    process = src / "platform/process.goose"
+    text = process.read_text()
+    for old, new in (
+        ('extern fn install_signals() = "posix_signals";',
+         'import linux.termination;\nfn install_signals() { termination::install(); }'),
+        ('extern fn interrupted() -> bool = "posix_interrupted";',
+         'fn interrupted() -> bool { termination::requested() }'),
+        ('extern fn exit(code: i64) = "process_exit";',
+         'fn exit(code: i64) { termination::terminate(code); }'),
+    ):
+        if text.count(old) != 1:
+            raise ValueError("DD process ABI changed")
+        text = text.replace(old, new)
+    process.write_text(text)
     tcp = src / "platform/tcp.goose"
     old = tcp.read_text()
     tcp.write_text(old[:old.index("// The native layer")] +

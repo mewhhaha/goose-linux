@@ -1342,3 +1342,32 @@ and passes private packets. Stock provisions the initial catalog, WAL
 and first deployment. Concurrent writers, arbitrary routes, externally
 authenticated control, production crash reconciliation and full DD launch
 are outside this result. The strict L37 gate still fails on guest reset.
+
+## L44 — DD standalone process shutdown
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_shutdown.py`
+and repeat with -O0. On x64 Linux the staged server platform uses
+wtime's nonblocking, close-on-exec wt_shutdown_fd. Ignore SIGPIPE
+explicitly with the runner's rt_sigaction syscall. This avoids requiring
+CLI root access. Call process::install_signals once before spawning.
+The supervisor owns the signal mask for its remaining lifetime. Never
+consume the signalfd record. Its persistent readability both answers
+process::interrupted and wakes the poll containing the DD completion
+counter and listener. The private watch does not shift DD poll slots.
+The owner and descendants release references on exit. Direct termination
+targets the owner. Workers inherit the blocked mask and must be joined
+or explicitly canceled. This is unsuitable for embedding or for returning
+control to another signal owner.
+
+Test repeated installation, an ignored SIGPIPE, pending SIGINT and
+SIGTERM before wait, two consecutive infinite waits and exit code 37.
+Verify flags and mask via procfs. Then run the actual native DD public
+loop with its original checks surrounding wait. Serve a guest, confirm
+a quiescent connection pool and two live children and observe the blocking
+SYS_poll via /proc/PID/syscall before signaling the leader. Require guest
+close, clean joins and exit before the idle timeout. Both local profiles
+passed, with 8–11 ms from signal to observed exit. This checks idle stop.
+Active drain, file identity, non-loopback networking and full service
+startup remain separate. L37 now stages these same process, loopback TCP
+and completion bindings and rejects residual server POSIX imports except
+the separately verified CPU binding.

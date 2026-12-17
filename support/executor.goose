@@ -36,3 +36,11 @@ export fn gl_pin_cpu(index: i64) -> i64 {
     }
     return -1;
 }
+
+// Standalone DD commands do not run wtime's CLI root setup. Ignore
+// SIGPIPE explicitly without granting any filesystem preopens.
+export fn gl_ignore_pipe() -> i64 {
+    var action: i64[4] = [1,0,0,0];
+    var old: i64[4] = [0;4];
+    return sys_sigaction(13,action,old,8);
+}
