@@ -14,6 +14,32 @@ before considering production use.
 
 ## Benchmarks against stock DD
 
+### L86 · Repeated property names
+
+The staged JS guest reused **2,997 of 3,002 property names** while
+building a full 1,000-field snapshot. It validated every name and value.
+Median release parse time across four diagnostic runs fell from 2.154
+to 1.746 ms. Fast rose from 2.219 to 2.529 ms.
+
+**Whole requests still trail stock DD.** On the same 33-frame workload,
+release handled 73.5 requests/s versus 75.9 with L84 and 170.6 with
+stock. Fast handled 75.8 versus 66.9 and 154.1 respectively. Rates
+combine equal request counts. Each profile improved p95 over L84 in
+two of four runs. This stays opt-in.
+
+<details>
+<summary>See all four paired runs in each profile</summary>
+
+![Whole-request p95 for repeated key matching versus stock DD, in milliseconds. -O0 · Run A 20.433 versus 8.521. -O0 · Run B 19.596 versus 8.472. -O0 · Run C 20.213 versus 28.328. -O0 · Run D 22.849 versus 8.091. -O2 · Run A 25.115 versus 8.727. -O2 · Run B 18.945 versus 7.956. -O2 · Run C 16.953 versus 7.46. -O2 · Run D 20.631 versus 10.447.](docs/benchmarks/js-keys.svg)
+
+The [three-way table](SPEC.md#l86-decision) shows 93 checked warm
+responses per server per run. See the [request and I/O results](L86.tsv)
+and separate [instrumented timings](L86-snapshot.tsv). Use
+`b823d55ff4f6f82741f12b6efd775768b9b48082` with the
+[direct build commands](SPEC.md#reproduce-l86).
+
+</details>
+
 ### L84 · Default JS snapshot decoding
 
 **The staged parser reduced p95 in all four 33-frame comparisons below.
