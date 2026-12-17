@@ -39,6 +39,11 @@ def install_workers(dest, src):
     text = text[:text.index("var db_threads:")] + definition(text,"fn dd_db_submit(") + "\n"
     for name in ("commit_step","apply_staged_group","stage_nodes","group_nodes","valid_group"):
         text += "\n"+definition(projected,"fn "+name+"(")+"\n"
+    if "let socket_effect =" in projected:
+        # Grouped commands already reserve a version for a socket-only
+        # operation. The caller publishes actions only on a fresh receipt.
+        call = definition(projected, "fn commit_step(")
+        text = replace(text, call, replace(call, ", socket_effect, replay, version);", ", replay, version);"))
     text = "import sqlite.sql_abi;\n"+text+"\n"+Path(__file__).with_name("live_memory.goose").read_text()
     text = replace(text,"""    let db = dd_db_open(path[..]);
     if db < 0 { return -1; }
@@ -55,7 +60,7 @@ def install_workers(dest, src):
     # A startup-only barrier holds one ready guest callback until a
     # second distinct entity has finished its own snapshot. After release
     # DD alone chooses, orders and encodes the adjacent commits.
-    sched = replace(sched,"// A callback owns its entity", """const FETCH_GROUP_HOLD: i64 = 7;
+    sched = replace(sched,"// A callback owns its entity", """const FETCH_GROUP_HOLD: i64 = 8;
 var held_callback: i64 = -1;
 
 // A callback owns its entity""")
@@ -232,7 +237,7 @@ def install_snapshot(src):
 
 
 
-def install(src):
+def install(src, *, fault_controls=True):
     server = src/"dd_server.goose"
     text = replace(server.read_text(),"    if !rt_init(g_srv.data_dir[..], false, false) {", """    assert(g_srv.data_dir.len == 0 && g_srv.private_token.len > 0);
     let _events = tcp::completion_fd();
@@ -252,7 +257,8 @@ def install(src):
     if rotating && defer_rotation(cidx,req) { return; }
     if !ascii_starts_with(path, "/v1/invoke/") { drain_fetches(); }
     if rotating { retire_executors(); }""")
-    text = replace(text,'        if s == "--help" || s == "-h" {', """
+    if fault_controls:
+        text = replace(text,'        if s == "--help" || s == "-h" {', """
         if s == "--test-launcher" { show_launcher = true; }
         else if s == "--test-stage-loss" { loss_cut = 1; }
         else if s == "--test-receipt-loss" { loss_cut = 2; }
@@ -264,14 +270,17 @@ def install(src):
         else if s == "--test-kv-receipt" { kv_cut = 7; }
         else if s == "--test-kv-unknown" { kv_cut = 7; kv_seed = false; }
         else if s == "--help" || s == "-h" {""")
-    text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
+        text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
     text = replace(text,"        pump_drain();","        pump_drain();\n        resume_rotation(req);")
     text = replace(text,"        var wait_ms = fetch_wait_ms(poll_ms);","""        var wait_ms = fetch_wait_ms(poll_ms);
         if rotation_handle >= 0 {
             let left = max(0,(rotation_deadline-clock_ns()+999999)/1000000);
             if wait_ms < 0 || left < wait_ms { wait_ms = left; }
         }""")
-    server.write_text("import sqlite.sql_abi;\n"+text+Path(__file__).with_name("rotation.goose").read_text())
+    rotation = Path(__file__).with_name("rotation.goose").read_text()
+    if not fault_controls:
+        rotation = replace(rotation, '    write_stdout("draining\\n");\n    flush_stdout();\n', "")
+    server.write_text("import sqlite.sql_abi;\n"+text+rotation)
     scheduler = src/"dd_scheduler.goose"
     scheduler.write_text(scheduler.read_text()+"""
 // The event loop has exclusive admission while handling the control
@@ -292,12 +301,14 @@ fn retire_executors() {
     tcp = src/"platform/tcp.goose"
     code = replace(tcp.read_text(),"return linux::listen(linux::LOOPBACK, port, 64);",
                    "return remember_socket(linux::listen(linux::LOOPBACK, port, 64));")
-    code = replace(code,"    let n = linux::accept(fd);","""    let n = remember_socket(linux::accept(fd));
-    if n >= 0 { assert(linux::send_buffer(n,4096) == 0); }""")
+    accepted = "    let n = remember_socket(linux::accept(fd));"
+    if fault_controls:
+        accepted += "\n    if n >= 0 { assert(linux::send_buffer(n,4096) == 0); }"
+    code = replace(code, "    let n = linux::accept(fd);", accepted)
     code = replace(code,"fn socket_close(fd: i64) {","fn socket_close(fd: i64) { forget_socket(fd);")
     tcp.write_text(code + Path(__file__).with_name("socket_owners.goose").read_text())
     for name,entries in (("scriptw/host.goose",("script_core(core: i64, pin: i64)", "script_thread(lane: i64)")),
-                         ("dd_encoding.goose",("encoding_worker(lane: i64)",))):
+                         ("dd_encoder.goose" if (src/"dd_encoder.goose").is_file() else "dd_encoding.goose",("encoding_worker(lane: i64)",))):
         target = src/name
         code = target.read_text()
         if "import platform.tcp;" not in code:

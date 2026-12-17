@@ -58,6 +58,15 @@ def run(work, source, wtime, goosew, bootstrap, opt):
     with wasm.open("rb") as f:
         assert f.read(8) == b"\0asm\1\0\0\0"
     static_elf(elf)
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        item = directory/"artifact"
+        item.touch()
+        for mode, file_mode, expected in ((0o700, 0o600, b"private"), (0o750, 0o600, b""), (0o700, 0o644, b"")):
+            directory.chmod(mode)
+            item.chmod(file_mode)
+            result = subprocess.check_output([elf, "--allow-files", ".", "--", "--check-cache"], cwd=tmp, timeout=10)
+            assert result == expected, (mode, file_mode, result)
     exercise(elf)
     print("DD static Scriptw worker", opt, wasm.stat().st_size, "Wasm bytes",
           elf.stat().st_size, "ELF bytes", sorted(tools), flush=True)

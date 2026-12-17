@@ -45,6 +45,7 @@ def compile_worker(work, source, wtime, goosew, bootstrap, opt):
     native_build.prepare_driver(src, tree)
     build.install_runner_bindings(tree)
     full_guest.install(tree, src, artifacts=True)
+    cache_binding(tree)
     root = tree/"src"
     # This selector has no SQL grants. Only typed messages can cross the fork.
     storage = root/"scriptw/storage.goose"
@@ -62,17 +63,27 @@ def compile_worker(work, source, wtime, goosew, bootstrap, opt):
     shutil.copyfile(dd.ROOT/"integration/artifact_worker.js",root/"guest/worker.js")
     entry = dd.ROOT/"integration/artifact_worker.goose"
     (root/"guest/probe.goose").write_text(native_event.modules(entry.read_text()) + "\n" + worker)
+    link_host(work, tree, goosew, bootstrap, opt, "guest/probe.goose")
+
+
+def link_host(work, tree, goosew, bootstrap, opt, entry, *, lower=None):
+    """Use the same guarded linker for a worker or a registered DD server."""
+    if opt not in ("-O0", "-O2"):
+        raise ValueError(opt)
     spec = importlib.util.spec_from_file_location("wt", tree/"scripts/build.py")
     wt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wt)
     cache = work/"cache"
-    cache.mkdir()
+    cache.mkdir(exist_ok=True)
 
     def flags(name):
         return ["--target","wasm-direct","--wasm-memory64","--wasm-max-pages","4194304",
                 "--cache-dir",str(cache),opt,"-o",str(work/name)]
 
-    wt.build_linux_host(str(goosew),flags("worker.wasm"),"guest/probe.goose")
+    wt.build_linux_host(str(goosew), flags("worker.wasm"), entry)
+    if lower is not None:
+        (work/"worker.wasm").replace(work/"unbound.wasm")
+        lower(work/"unbound.wasm", work/"worker.wasm")
     wt.build_goose(str(goosew),"src/c_api_link.goose",flags("linker.wasm"))
     linker = work/"linker"
     subprocess.run([bootstrap,work/"linker.wasm","--backend","x64","-o",linker],check=True)
@@ -82,6 +93,16 @@ def compile_worker(work, source, wtime, goosew, bootstrap, opt):
     linker.unlink()
     (work/"linker.wasm").unlink()
     elf.chmod(0o700)
+
+
+def cache_binding(tree):
+    """Restrict the private-file check to trusted DD server builds."""
+    aot = tree/"src/aot"
+    proc = aot/"x64_process.goose"
+    proc.write_text(replace(proc.read_text(), 'name == "gl_interrupt" ||',
+                            'name == "gl_private" || name == "gl_interrupt" ||'))
+    runner = aot/"support/runner.goose"
+    runner.write_text(runner.read_text() + (dd.ROOT/"integration/private_cache.goose").read_text())
 
 
 if __name__ == "__main__":

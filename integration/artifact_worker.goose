@@ -16,6 +16,9 @@ import linux.completion;
 import linux.poll;
 import linux.tcp;
 import linux.fd;
+import linux.file;
+
+extern fn gl_private(fd: i64, directory: i64) -> i64;
 import linux.termination;
 
 fn prepare(source: const u8[:]) -> bool {
@@ -105,6 +108,16 @@ fn exchange(fd: i64) {
 }
 
 fn main() {
+    let argv = args();
+    if argv.len == 2 && argv[1] == "--check-cache" {
+        var dir = linux::Directory {};
+        assert(linux::directory(".",dir) == 0);
+        var file = linux::File {};
+        assert(linux::open_readonly(dir,"artifact",file) == 0);
+        if gl_private(dir.handle-1,1) == 1 && gl_private(file.handle-1,0) == 1 { write_stdout("private"); }
+        assert(linux::close(file) == 0 && linux::close(dir) == 0);
+        return;
+    }
     termination::install();
     executor::init(1);
     assert(completion::descriptor() >= 0);

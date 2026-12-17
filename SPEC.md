@@ -3434,14 +3434,25 @@ for opt in -O0 -O2; do
 done
 ```
 
-Both profiles passed on Linux x86-64. The fast build produced 8,604,885
-Wasm bytes and 19,454,781 ELF bytes. The release build produced 23,435,066
-Wasm bytes and 56,367,261 ELF bytes. The traced tools were Python, goosew,
+Both profiles passed on Linux x86-64. The fast build produced 8,609,581
+Wasm bytes and 19,467,186 ELF bytes. The release build produced 23,444,904
+Wasm bytes and 56,383,794 ELF bytes. The traced tools were Python, goosew,
 wtime-aot and the temporary Goose linker.
 
 This loopback test uses DD's HTTP framing, Scriptw compiler, artifact
 installation and fetch queues with a small single-request-at-a-time listener.
 It grants no storage, outbound HTTP or streaming access. The supervisor
-compiles once at startup. The next integration step is a disposable compiler
-process with bounded transfer and generation replacement. There is no
-persistent cache, dynamic deployment or recovery from a dead queue owner.
+compiles once at startup. The worker test also checks the
+trusted host's private cache guard. The descriptor must belong to the
+effective user, have no group or other permissions, and be a directory
+or a single-link regular file as requested. This check grants no worker
+file access.
+
+DD can now use the same host linker with its SQL intrinsic lowering
+pass. The registered scheduler accepts the separate encoder, reserves a
+distinct state for grouped Memory callbacks during outbound fetches and
+can omit fault injection switches, forced deadlines and socket tuning.
+In the disposable DD consumer a cold compiler process supplied bounded
+image chunks. Deployment, replacement, restart and rollback served the
+expected worker versions. Recovery from a dead compiler queue owner
+remains open. Keep the worker-only probe separate from the full service.
