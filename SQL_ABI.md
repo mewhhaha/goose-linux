@@ -92,8 +92,8 @@ statement lifetime and data_version semantics in goose-sqlite.
 
 `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_sql_owner.py ../goose-sqlite`
 and the -O0 equivalent use SQLite
-[f47ab55](https://github.com/mewhhaha/goose-sqlite/tree/f47ab55020ef2db6bbd4a56a2eca4346291d6ba7).
-Our staged fixture removes both write opt-ins and checkpoint authorization. Its scripts/dd_link.py
+[bb70d67](https://github.com/mewhhaha/goose-sqlite/tree/bb70d672885bd55ceb5158ea346c1ce320812e31).
+Our staged fixture removes all four write and three checkpoint opt-ins. Its scripts/dd_link.py
 supplies typed forwarding and the three memory64 address and copy
 intrinsics. It consumes this project's current pager and runner. The
 build compares the catalogs, checks provider and consumer signatures
@@ -149,18 +149,16 @@ coverage with the same owner before enabling live persistent deployments.
 
 ## Control database handoff
 
-L40 uses the same SQL registration as L36. The owner at f47ab55 opens
-a live stock WAL through sql_open. DD's dd_db_open first executes
-`PRAGMA journal_mode=WAL`. Prepare succeeds, but sql_next returns -1.
-The Plan.Wal read path in sqlite/sql_owner.goose requires a state
-shard layout. A DD control database has a different schema. Generalize
-WAL-mode reporting for verified control images while retaining the
-state-shard checks for Memory, floor, checkpoint and KV operations.
-
-The following operations remain unsupported even after an isolated
-raw open. The harness extracts their exact SQL from pinned dd_storage.
-The consumer also needs a deployment insert with **ten** parameters.
-Review the owner's seven-parameter storage before enabling this path.
+L40 uses the L36 registration and the sibling's original control
+operations with both grants enabled only in deployment and disposable-cut.
+At bb70d67 the live control WAL opens, executes the mode pragma and
+supports the pinned control statements including the ten-parameter save.
+This supersedes the f47ab55 rejection. Reuse the provider's existing
+typed functions and follow [its v1 ownership contract](https://github.com/mewhhaha/goose-sqlite/blob/bb70d672885bd55ceb5158ea346c1ce320812e31/LINUX_ABI.md).
+Never copy handles across processes. Each new request uses a fresh
+serialized owner. Verify committed identity on a new connection after
+any interrupted reset. Only the original DD result frame crosses the
+process boundary.
 
 | DD entry | Required behavior |
 |---|---|
@@ -170,8 +168,7 @@ Review the owner's seven-parameter storage before enabling this path.
 | ctrl_load_active_deployments | Left join active pointers to history and deliver nine typed columns, including nulls |
 
 Do not remove the active-ID check, substitute successful no-ops, or
-route around the owner through the immutable backup reader. The final
-consumer must handle empty database creation, WAL recovery, interruption
-before commit, commit before response and restart from committed state.
+route around the owner through the immutable backup reader. Full integration still needs empty database provisioning and
+reconciliation across unacknowledged commits.
 Full DD path resolution also needs a safe directory capability for
 nested storage paths. L40 tests a single basename in a preopened directory.

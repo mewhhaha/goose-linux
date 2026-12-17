@@ -12,10 +12,10 @@ import dd
 sys.path.insert(0, str(dd.ROOT / 'tests'))
 from audit import check_trace, static_elf
 
-OWNER = "f47ab55020ef2db6bbd4a56a2eca4346291d6ba7"
+OWNER = "bb70d672885bd55ceb5158ea346c1ce320812e31"
 
 
-def build(work, checkout, src, *, instrument=None):
+def build(work, checkout, src, *, control=False):
     data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
                                     "tests/dd/sql_trace.goose", "tests/dd/points.goose",
                                     "scripts/dd_relocate.py", "vendor/dd-abi",
@@ -25,16 +25,22 @@ def build(work, checkout, src, *, instrument=None):
     catalog = dd.ROOT/"integration/sql_abi.tsv"
     if catalog.read_bytes() != (work/"vendor/dd-abi/sql_abi.tsv").read_bytes():
         raise ValueError("memory64 ABI mismatch")
-    # Remove every upstream write opt-in. Only the separate control
-    # diagnostic may request a writer on its fixed disposable filename.
+    # L36 and the full host stay read-only. Allow the two capabilities
+    # only inside the sibling's disposable deployment and reset-cut probes.
     fixture = work/"tests/dd/sql_trace.goose"
     trace = fixture.read_text()
-    if trace.count("ddsql::allow_writes = true;") != 2 or trace.count("ddsql::allow_checkpoints = true;") != 1:
+    grants = ("ddsql::allow_writes = true;", "ddsql::allow_checkpoints = true;")
+    if [trace.count(g) for g in grants] != [4,3]:
         raise ValueError("review owner write policy")
-    trace = trace.replace("ddsql::allow_writes = true;", "").replace("ddsql::allow_checkpoints = true;", "")
-    if instrument is not None:
-        trace = instrument(src, trace)
-    fixture.write_text(trace)
+    cut = trace.index('    if argv.len == 4 && argv[1] == "disposable-write"')
+    prefix, rest = trace[:cut], trace[cut:]
+    if [prefix.count(g) for g in grants] != [2,2]:
+        raise ValueError("review control grants")
+    for grant in grants:
+        rest = rest.replace(grant,"")
+        if not control:
+            prefix = prefix.replace(grant,"")
+    fixture.write_text(prefix+rest)
     # The sibling owns SQL, signature checks and intrinsic lowering. Supply
     # this checkout's pager sources, tools and Linux runner to that build.
     (work/"vendor/goose-linux").symlink_to(dd.ROOT)

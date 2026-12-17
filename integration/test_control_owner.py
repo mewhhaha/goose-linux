@@ -1,9 +1,10 @@
-"""Strict DD control-plane SQL gate. A rejection is never release success."""
-import argparse
+"""L40. A serialized Goose SQL owner publishes to a disposable stock catalog."""
 from contextlib import closing
+import json
 from pathlib import Path
-import re
+import select
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,105 +13,134 @@ import dd
 import live_dd
 import sql_registration
 
-
-def instrument(src, trace):
-    storage = (src/"dd_storage.goose").read_text()
-    def function(name):
-        found, = re.findall(r"^fn "+name+r"\(.*?^}", storage, re.M | re.S)
-        return found
-
-    bodies = [function(name) for name in ("now_unix_ms", "init_control_schema",
-              "ctrl_save_deployment", "ctrl_rollback", "ctrl_load_active_deployments")]
-    queries = sorted(set(re.findall(r'"((?:CREATE |INSERT |SELECT )[^"]+)"', "\n".join(bodies))))
-    if len(queries) != 7:
-        raise ValueError("review pinned control statements")
-    # Check prepare itself independently of transaction admission. A single
-    # generic failed write would otherwise mask gains in query coverage.
-    checks = "\n".join(f'    assert(sql_prepare(db,"{sql}") == -1);' for sql in queries)
-    entry = '    let mode = argv[1];'
-    if trace.count(entry) != 1:
-        raise ValueError("unexpected owner entry")
-    trace = trace.replace(entry, entry+'''
-    if mode == "disposable-control" { probe_control(argv[2]); return; }''')
-    return trace+"\n"+"\n".join(bodies)+'''
-fn probe_control(id: const u8[:]) {
-    ddsql::allow_writes = true;
-    assert(dd_db_open("control.db") == -1);
-    // Diagnose the first failed pragma before isolating later calls.
-    // A raw owner here never enters a running server.
-    let db = sql_open("control.db");
-    assert(db > 0);
-    let pragma = sql_prepare(db,"PRAGMA journal_mode=WAL");
-    assert(pragma > 0 && sql_next(pragma) == -1);
-    sql_finish(pragma);
-    assert(dd_db_exec(db,"PRAGMA journal_mode=WAL","") == -1);
-    dd_db_close(db);
-    probe_operations(id);
-}
-fn probe_operations(id: const u8[:]) {
-    let db = sql_open("control.db");
-    assert(db > 0);
-    var st = DdStorage {};
-    st.control_db = db;
-    var rows = SqlResult {};
-    assert(!init_control_schema(db));
-    assert(!ctrl_load_active_deployments(st,rows));
-    assert(ctrl_rollback(st,"fixture",id) == -1);
-    assert(!ctrl_save_deployment(st,"fixture","export default {}","{}","[]","[]",false,"",false,0,"candidate"));
-    dd_db_close(db);
-    check_plans();
-}
-fn check_plans() {
-    let db = sql_open("control.db");
-    assert(db > 0);
-    assert(dd_db_exec(db,"PRAGMA synchronous=FULL","") >= 0);
-''' + checks + '''
-    assert(dd_db_exec(db,"PRAGMA foreign_keys=ON","") >= 0);
-    dd_db_close(db);
-    write_stdout("control statements rejected\\n");
-}
-'''
+RESTORE = """SELECT a.worker_name,d.deployment_id,d.source,d.config_json,d.assets_json,
+             d.server_modules_json,d.asset_headers,d.temporary,d.expires_at_ms
+             FROM active_deployments a LEFT JOIN deployments d
+             ON a.deployment_id=d.deployment_id AND a.worker_name=d.worker_name"""
 
 
-def verify(elf, oracle):
+def expected_frame(row):
+    data = bytearray(struct.pack("<II",1,9))
+    for value in row:
+        if value is None:
+            data.append(0)
+        elif isinstance(value,int):
+            data.extend(struct.pack("<Bq",1,value))
+        else:
+            raw = value.encode()
+            data.extend(struct.pack("<BI",3,len(raw)))
+            data.extend(raw)
+    return data
+
+
+def interrupt(cmd, path):
+    with subprocess.Popen([*cmd,"disposable-cut",path.name,"half48"],cwd=path.parent,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={}) as p:
+        try:
+            assert select.select([p.stderr],[],[],10)[0] and p.stderr.readline() == b"ready\n"
+        finally:
+            p.kill()
+            assert p.communicate(timeout=5) == (b"",b"") and p.returncode == -9
+
+
+def verify(elf, oracle, on_active=None):
+    cmd = [elf,"--allow-files",".","--"]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        with live_dd.stock(oracle, root, public_ready=True) as (port, db, post):
-            one = live_dd.deploy(post, "one")
-            two = live_dd.deploy(post, "two")
-            assert live_dd.ev.read(port,"ok") == b"two"
-        with closing(sqlite3.connect(db, isolation_level=None)) as stock:
-            assert stock.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-            stock.execute("PRAGMA wal_autocheckpoint=0")
-            # Ensure a live WAL after the stock process closed its last handle.
-            stock.execute("UPDATE active_deployments SET updated_at_ms=updated_at_ms+1")
-            files = (db, Path(str(db)+"-wal"))
-            def image():
-                # Do not drop this process's SQLite locks by closing extra fds.
-                return [subprocess.check_output(["cat", p],timeout=5) for p in files]
-            before = image()
-            assert len(before[1]) > 32
-            for _ in range(2):
-                run = subprocess.run([elf,"--allow-files",".","--","disposable-control",one],
-                                     cwd=db.parent, capture_output=True, timeout=10, env={})
-                assert (run.returncode,run.stdout,run.stderr) == (0,b"control statements rejected\n",b""), run
-                assert before == image()
-                assert stock.execute("SELECT deployment_id FROM active_deployments").fetchall() == [(two,)]
-                assert stock.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-        with live_dd.stock(oracle,root,public_ready=True) as (port, _, post):
-            assert live_dd.ev.read(port,"ok") == b"two"
-            live_dd.rollback(post,one)
+        with live_dd.stock(oracle, root, public_ready=True) as (port, path, post):
+            first = live_dd.deploy(post,"one")
             assert live_dd.ev.read(port,"ok") == b"one"
-        with live_dd.stock(oracle,root,public_ready=True) as (port, _, _):
+        wal = Path(str(path)+"-wal")
+
+        def run(op, key="", source="", name="fixture"):
+            p = subprocess.run([*cmd,"disposable-control",path.name,op,key,name,source],
+                               cwd=path.parent,capture_output=True,timeout=12,env={})
+            assert (p.returncode,p.stderr) == (0,b""), p
+            return p.stdout
+
+        def snapshot(db):
+            return {table: db.execute(f"SELECT rowid,* FROM {table} ORDER BY rowid").fetchall()
+                    for table in ("sqlite_schema","deployments","active_deployments","deploy_tokens")}
+
+        def files():
+            # Opening another descriptor in the stock process could release its locks.
+            return [subprocess.check_output(["cat",p],timeout=5) for p in (path,wal)]
+
+        def check(db, key, version, phase=None):
+            row, = db.execute(RESTORE).fetchall()
+            assert row[:3] == ("fixture",key,live_dd.source(version))
+            frame = run("restore")
+            assert frame == expected_frame(row)
+            detail = json.loads(run("get",key))["deployment"]
+            assert detail["active"] and detail["deployment_id"] == key
+            current = snapshot(db)
+            for table in ("deployments","active_deployments"):
+                indexed = db.execute(f"SELECT rowid,* FROM {table} INDEXED BY sqlite_autoindex_{table}_1").fetchall()
+                assert sorted(indexed) == current[table]
+            for table in ("sqlite_schema","deploy_tokens"):
+                assert current[table] == original[table]
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            if phase and on_active:
+                on_active(phase,version.encode(),key.encode(),frame)
+            return current
+
+        def provision(db):
+            assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            # Last stock close may have removed the WAL. Only the fixture
+            # provisions this existing catalog and its initial generation.
+            db.execute("UPDATE active_deployments SET updated_at_ms=updated_at_ms+1")
+            assert wal.stat().st_size > 32
+
+        with closing(sqlite3.connect(path,isolation_level=None)) as db:
+            provision(db)
+            original = snapshot(db)
+            check(db,first,"one","start")
+            before = files()
+            assert run("save",first,"duplicate") == b"0\n"
+            assert files() == before
+            db.execute("BEGIN")
+            assert db.execute(RESTORE).fetchone()[1] == first
+            assert run("save","candidate",live_dd.source("two")) == b"1\n"
+            assert run("checkpoint") == b"-2\n"
+            assert db.execute(RESTORE).fetchone()[1] == first
+            db.rollback()
+            committed = check(db,"candidate","two","replace")
+            interrupt(cmd,path)
+            assert check(db,"candidate","two") == committed
+            assert run("checkpoint") == b"0\n" and wal.stat().st_size == 0
+            assert check(db,"candidate","two") == committed
+        with live_dd.stock(oracle,root,public_ready=True) as (port,_,_):
+            assert live_dd.ev.read(port,"ok") == b"two"
+        with closing(sqlite3.connect(path,isolation_level=None)) as db:
+            assert snapshot(db) == committed
+            provision(db)
+            check(db,"candidate","two","restart")
+            before = files()
+            assert run("rollback",first,name="other") == b"0\n"
+            assert files() == before
+            assert run("rollback",first) == b"1\n"
+            rolled = check(db,first,"one","rollback")
+            assert rolled["deployments"] == committed["deployments"]
+            assert run("checkpoint") == b"0\n" and wal.stat().st_size == 0
+        with live_dd.stock(oracle,root,public_ready=True) as (port,_,_):
             assert live_dd.ev.read(port,"ok") == b"one"
-        print("::warning::BLOCKED Goose DD control SQL. Stock restart and rollback passed.")
+        with closing(sqlite3.connect(path,isolation_level=None)) as db:
+            assert snapshot(db) == rolled
+            provision(db)
+            check(db,first,"one","recovered")
+        print("Goose control commit, busy reader, interrupted reset, rollback and stock restart passed")
+
+
+def build(work, checkout):
+    src = dd.unpack_dd(work)/"src"
+    return sql_registration.build(work,checkout,src,control=True)
 
 
 def main(checkout, oracle):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        src = dd.unpack_dd(work)/"src"
-        elf = sql_registration.build(work,checkout,src,instrument=instrument)
+        elf = build(work,checkout)
         subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
                         "gate",Path(__file__).resolve(),"--oracle",elf,oracle.resolve()],
                        cwd=work,check=True,timeout=120)
@@ -121,14 +151,7 @@ if __name__ == "__main__":
         raise SystemExit("assertions required")
     if len(sys.argv) == 4 and sys.argv[1] == "--oracle":
         verify(Path(sys.argv[2]),Path(sys.argv[3]))
+    elif len(sys.argv) == 3:
+        main(Path(sys.argv[1]),Path(sys.argv[2]))
     else:
-        if len(sys.argv) == 1:
-            raise SystemExit("REQUIRED usage: test_control_owner.py [--check-blocker] ../goose-sqlite /path/to/stock/dd_server")
-        parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("checkout", type=Path)
-        parser.add_argument("stock", type=Path)
-        parser.add_argument("--check-blocker", action="store_true")
-        args = parser.parse_args()
-        main(args.checkout,args.stock)
-        if not args.check_blocker:
-            raise SystemExit(1)
+        raise SystemExit("REQUIRED usage: test_control_owner.py ../goose-sqlite /path/to/stock/dd_server")

@@ -1084,7 +1084,7 @@ queue to mutable address-space lifetime and is deliberately excluded.
 must contain both L25 and L36 pins. This is the synchronous DD statement
 contract with the real Goose SQLite provider, independent of L33's
 immutable backup loader. L36 includes the serialized observer reference
-from f47ab55 and tests Memory pin transitions. Writes and checkpoint
+from bb70d67 and tests Memory pin transitions. Writes and checkpoint
 authorization stay disabled.
 
 ## L37 — full-server read-owner link diagnostic
@@ -1210,37 +1210,35 @@ durable activation remain separate requirements.
 
 ## L40 — DD control database publication and recovery gate
 
-Run with the L26 stock binary and L36 owner checkout. Use both direct
-AOT profiles. The release invocation below must currently fail.
+Run with the L26 stock binary and L36 checkout at SQLite
+bb70d672885bd55ceb5158ea346c1ce320812e31. Use both optimization profiles.
 
 ```sh
 GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_control_owner.py \
   ../goose-sqlite /path/to/stock/dd_server
 ```
 
-Only `--check-blocker` accepts the exact known failure. Paired CI runs
-that diagnostic with `GOOSE_REQUIRE_DD_HANDOFF=1`. Missing required
-paths fail. Ordinary hosted CI verifies missing-input rejection and
-reports the paired test as unavailable.
+This positive test replaces the earlier control SQL rejection diagnostic.
+Paired CI runs L40 with `GOOSE_REQUIRE_DD_HANDOFF=1`. Ordinary hosted CI
+verifies missing-input rejection and reports the unavailable private gate.
 
-Stock DD publishes two Scriptw versions into a disposable directory and
-serves the replacement. After it stops, keep a real stock WAL connection
-open. Run the audited 22-binding ELF in two fresh processes. This test
-alone grants the sibling's write opt-in on a fixed disposable control.db.
-The server and general registration remain read-only. Require unchanged
-main and WAL bytes, an intact active ID, stock integrity_check, a stock
-restart serving the replacement, rollback and another stock restart
-serving the original. These positive results belong to the oracle.
+Stock DD provisions an existing bounded control.db and the first deployment.
+Stock SQLite makes the initial live WAL available after each last-close.
+Only in the disposable deployment and interrupted-reset branches grant
+write and checkpoint access. Keep general registration read-only.
 
-At f47ab55 the candidate rejects DD open. Require an independently
-opened raw connection to prepare the journal pragma successfully and
-fail on step. On fresh owners run the exact schema, load, rollback and
-save functions as isolated diagnostics. Verify all seven control
-statements fail prepare while two supported pragmas still execute.
+Use the original DD storage calls on the direct Goose SQL owner. Compare
+nine-column restore frames byte for byte with independently encoded
+stock results. Verify detail JSON, history, active IDs, schema, indexes,
+tokens and integrity. Reject duplicate IDs and rollback to another worker
+without changing the database or WAL. Keep a reader pinned across save,
+require a busy checkpoint, then verify the new revision after release.
+Kill a checkpoint at half48. Require intact committed rows on fresh open,
+a successful truncate and a stock server restart serving the new program.
+Roll back through Goose, truncate and restart stock again. No success is
+inferred for empty database creation, device power loss, concurrent
+application writers, a general SQL engine or the full linked server.
 See [the SQLite handoff](SQL_ABI.md#control-database-handoff).
-A passing diagnostic leaves L40 blocked. Replace the diagnostic when
-behavior changes. Require the actual committed deployment ID to survive
-restart before using it to drive L38 activation.
 
 ## L41 — correctly rounded multiply-add
 

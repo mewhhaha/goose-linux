@@ -196,5 +196,6 @@ use a single inherited listener with a native process per DD generation.
 The private test requires a separate stock control oracle.
 
 [The control database gate](SPEC.md#l40--dd-control-database-publication-and-recovery-gate)
-separates stock DD publication and restart from the blocked Goose SQL
-owner. Run it without `--check-blocker` for the strict release result.
+verifies Goose publication, rollback, interrupted checkpoint recovery
+and stock DD restart on an existing catalog. The full executable gate
+remains separate in [SQL_ABI.md](SQL_ABI.md).
