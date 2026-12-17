@@ -13,12 +13,15 @@ from event_loop import HERE, block, cut, replace, stage
 from test_event import audit, dd, full_dd, javascript, read, server, FIRST, TAIL
 
 
-def build(src, *, codecs=None, native=False):
+def build(src, *, codecs=None, native=False, committed=False):
     worker = (src / "dd_worker.goose").read_text()
     storage = (src / "dd_storage.goose").read_text()
     wasm = (src / "dd_wasm.goose").read_text()
-    loader = (HERE / "active.goose").read_text()
-    loader += block((HERE / "restore.goose").read_text(), "// The caller", "// Parse each")
+    if committed:
+        loader = (HERE / "committed.goose").read_text()
+    else:
+        loader = (HERE / "active.goose").read_text()
+        loader += block((HERE / "restore.goose").read_text(), "// The caller", "// Parse each")
     loader += block(storage, "struct CellRef", "fn sql_query(")
     loader += block(storage, "fn sql_decode(", "// --- Storage root")
     # DD's startup validation uses its own synchronous validation lane.

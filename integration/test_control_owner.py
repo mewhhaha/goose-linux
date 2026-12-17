@@ -107,7 +107,7 @@ def verify(elf, oracle, on_active=None):
             db.rollback()
             committed = check(db,"candidate","two","replace")
             interrupt(cmd,path)
-            assert check(db,"candidate","two") == committed
+            assert check(db,"candidate","two","after-cut") == committed
             assert run("checkpoint") == b"0\n" and wal.stat().st_size == 0
             assert check(db,"candidate","two") == committed
         with live_dd.stock(oracle,root,public_ready=True) as (port,_,_):

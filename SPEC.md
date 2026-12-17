@@ -1308,3 +1308,37 @@ pointer created after a fork in another worker cannot satisfy that ABI.
 The L31 path already executes those operations inside the scoped native
 driver. Full DD, HTTP, crypto, encoding, process and persistence
 integration remain separate gates.
+
+## L43 — committed DD routes in the native event loop
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_persistent.py ../goose-sqlite /path/to/stock/dd_server`
+and repeat at -O0. Required paired CI uses GOOSE_REQUIRE_DD_HANDOFF=1.
+Both the serialized L40 owner and the L31 native public host are audited
+direct Wasm and static native builds. Keep the two private address spaces
+separate. The controller forwards the actual nine-column DD restore result
+unchanged. It independently checks it against stock before forwarding.
+The server runs in an empty directory and cannot read a backup file.
+
+For this selector, S carries the L38 header and a little-endian u32
+deployment ID length, 1–128 bytes of expected ID and the frame. Bound
+the entire seqpacket to 65,536 bytes and read one extra byte to reject
+truncation. Validate serial, size, row count, column count, field types,
+lengths, exact end of message, deployment ID, name and configuration
+before the original SQL decoder. Only one permanent public Scriptw route
+with no assets, modules, headers or bindings is admitted. The payload
+belongs to the receiving generation. No database handles cross the fork.
+All other management commands stay nine bytes. Require old-route
+availability after stale, oversized, truncated, trailing, corrupt-length
+and wrong-ID inputs. L38's original backup contract remains independent.
+
+Check the initial route, Goose replacement and rollback with an existing
+socket crossing each switch. Verify fresh native supervisors after an
+interrupted checkpoint before truncation, after stock restart and after
+rollback. Check every retired child, worker count and listener ownership.
+Use the stock executable to verify both recovered versions independently.
+
+This is a composed test. A trusted Python controller serializes operations
+and passes private packets. Stock provisions the initial catalog, WAL
+and first deployment. Concurrent writers, arbitrary routes, externally
+authenticated control, production crash reconciliation and full DD launch
+are outside this result. The strict L37 gate still fails on guest reset.

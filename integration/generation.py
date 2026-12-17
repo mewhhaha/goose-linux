@@ -2,7 +2,7 @@
 from event_loop import HERE, cut, replace
 
 
-def install(entry):
+def install(entry, *, committed=False):
     s = entry.read_text()
     s = replace(s, "fn main() {", "fn serve_generation(control: i64) {")
     # Close authority descriptors in validation, Scriptw and codec workers.
@@ -69,5 +69,14 @@ def install(entry):
                 "    assert(drain > 0 && g_fetch.active == 0 && g_fetch.input_bytes == 0);")
     s = replace(s, "    tcp::close(g_srv.public_listener);", "")
     s = s[:s.index("    line.clear();", s.index("    assert(completion::shutdown()"))] + "}\n"
-    entry.write_text(s+(HERE/"generation.goose").read_text())
+    supervisor = (HERE/"generation.goose").read_text()
+    if committed:
+        # The extra byte distinguishes oversize SOCK_SEQPACKET datagrams.
+        supervisor = replace(supervisor, "var request: u8[10] = [0;10];",
+                             "var request: u8[>..] = []; request.resize(65537,0);")
+        supervisor = replace(supervisor, "if size != 9 || id != serial {",
+                             "if id != serial || size > 65536 || size < 9 || (op != 'S' && size != 9) {")
+        supervisor = replace(supervisor, "                serve_generation(fd);",
+                             "                committed.append(request[9..size]);\n                serve_generation(fd);")
+    entry.write_text(s+supervisor)
     return entry

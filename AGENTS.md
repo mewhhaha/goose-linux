@@ -21,7 +21,7 @@ long-term interface, together with the test that permits the next step.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.
   Test restored native routes, socket resets mid-execution, stale generations and worker teardown. Profile cold compilation separately from warm calls.
   Use the same completion binding in every staged event loop. Exercise saturation and both sides of the drain/scan race before changing notification behavior.
-  Stage immutable native DD generations, pause accept only at handoff and drain the prior loop. Tie future publication to a durable deployment identity.
+  Stage immutable native DD generations, pause accept only at handoff and drain the prior loop. Require committed IDs from L43. Keep frame ownership and replay checks when moving the private test controller into the full server.
   Keep the audited host selector shared with private negotiated-stream tests. Do not fork the native linker for codecs.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep

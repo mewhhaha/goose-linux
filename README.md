@@ -199,3 +199,8 @@ The private test requires a separate stock control oracle.
 verifies Goose publication, rollback, interrupted checkpoint recovery
 and stock DD restart on an existing catalog. The full executable gate
 remains separate in [SQL_ABI.md](SQL_ABI.md).
+
+[Committed native routes](SPEC.md#l43--committed-dd-routes-in-the-native-event-loop)
+connect the direct Goose control owner to DD's public event loop through
+a bounded private channel, including interruption, restart and rollback.
+The full DD executable gate remains separate.
