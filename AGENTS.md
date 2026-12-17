@@ -205,3 +205,5 @@ and negative check. Before changing the DD VM, require consumer-owned
 language and GC validation and repeatable whole-request improvement.
 Coordinate projection and bound-query costs with the SQLite owner. No
 provider or default change follows from a faster isolated measurement.
+
+Use the [per-workload runtime gate](PERFORMANCE.md) for all performance changes. Keep stock losses visible.

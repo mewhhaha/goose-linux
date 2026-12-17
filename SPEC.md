@@ -3516,3 +3516,7 @@ This covers application rollback with the same executable per profile.
 Binary downgrade, online snapshots, crash recovery and device durability
 remain unverified. Keep a fresh-directory test alongside any future
 consumer backup workflow.
+
+## L88 — End-to-end runtime gate
+
+[Performance criteria and reproduction](PERFORMANCE.md) cover the rejected dense-array trial and [stock comparisons](L88.tsv). L87 remains a staged experiment.

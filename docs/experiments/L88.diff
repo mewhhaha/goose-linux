@@ -1,0 +1,29 @@
+diff --git a/integration/row_snapshot.goose b/integration/row_snapshot.goose
+index 0373a36..1535cc3 100644
+--- a/integration/row_snapshot.goose
++++ b/integration/row_snapshot.goose
+@@ -37,8 +37,12 @@ fn snapshot_rows(es: Es&, data: const u8[:]) -> Val {
+     add_prop(es,root,atom(es,"version"),version,PF_DEFAULT);
+     let items = array_new(es);
+     let names = [atom(es,"k"),atom(es,"v"),atom(es,"e")];
++    // The full count is validated, and no guest code runs while decoding.
++    // Allocate one dense range, with ordinary JS holes until initialized.
++    el_reserve(es,items,count-1);
++    let base = es.objs[items].el_start;
+     var off = 19;
+-    for _ in 1..count {
++    for index in 1..count {
+         let row = plain_obj(es);
+         for key in names {
+             let size: i64 = get_u32_le(data,off+1);
+@@ -47,8 +51,9 @@ fn snapshot_rows(es: Es&, data: const u8[:]) -> Val {
+             add_prop(es,row,key,value,PF_DEFAULT);
+             off += size;
+         }
+-        el_push(es,items,v_obj(row));
++        es.els[base+index-1] = v_obj(row);
+     }
++    es.objs[items].el_len = count-1;
+     add_prop(es,root,atom(es,"items"),v_obj(items),PF_DEFAULT);
+     return v_obj(root);
+ }
