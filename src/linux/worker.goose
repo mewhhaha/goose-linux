@@ -46,10 +46,15 @@ extern fn shutdown_fd() -> i64 = "wt_shutdown_fd";
 extern fn adopt_descendants() -> i64 = "gl_adopt";
 extern fn reap_adopted() -> i64 = "gl_reap_adopted";
 
+// Call adopt_descendants before creating any launcher. Only one
+// unreceived supply may exist in the whole family at a time.
 // Private SOCK_SEQPACKET from fork_worker only. The clean launcher
 // supplies a sibling to its parent. It returns -1 in the launcher and
 // the new endpoint in the sibling. Only the parent may receive and join.
 // One request and one receive per supply. Never share the control fd.
+// Only after joining a lost launcher and closing its control socket.
+// Join the returned PID once if positive. Zero means no transfer.
+extern fn abandoned_worker() -> i64 = "gl_abandoned";
 extern fn supply_worker(fd: i64) -> i64 = "gl_supply";
 extern fn receive_channel(fd: i64) -> i64 = "gl_receive";
 

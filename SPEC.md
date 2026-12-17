@@ -2547,3 +2547,14 @@ The L73 read gate also requires the [L74 stock-export fixture](SQL_ABI.md#l74-me
 and its default callback and compact point tests. The stock oracle must
 return HTTP 200 with the exact results. Track the two 500s separately as
 blocked. A change in response or listener health requires review.
+
+### L75 — Interrupted worker transfer
+
+The L71 supply protocol requires adoption before the first launcher fork,
+one outstanding grant per family and exactly one receiver. On x86-64 Linux
+CLONE_PARENT_SETTID records the sibling in the shared control header. A
+received grant must match and consume that PID. After launcher loss, join
+the launcher and close its socket before consuming abandoned_worker once.
+Join a positive result before issuing another grant. The worker must exit
+on first-packet EOF without opening storage. src/check.goose exercises an
+unreceived grant, exact join and empty second read in both direct profiles.

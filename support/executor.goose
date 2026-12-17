@@ -48,7 +48,11 @@ export fn gl_ignore_pipe() -> i64 {
 // Exclusive standalone host. All its direct children use clone with
 // exit_signal=0. Linux changes an adopted orphan's signal to SIGCHLD.
 // Do not consume the WAIT_CLONE statuses used by the normal join path.
-export fn gl_adopt() -> i64 { return sys_prctl(36,1,0,0,0); }
+export fn gl_adopt() -> i64 {
+    // All clean launchers must inherit this same single-credit mapping.
+    let _ = gl_state();
+    return sys_prctl(36,1,0,0,0);
+}
 export fn gl_reap_adopted() -> i64 {
     var status: i32[1] = [0];
     return sys_wait4(-1,status,1,0);

@@ -15,6 +15,18 @@ fn gl_frame(frame: i64[13]&) {
     frame[8] = 8;
 }
 
+// Last word of the shared header, outside worker slots and interrupt
+// lines. CLONE_PARENT_SETTID writes the sibling PID before clone returns,
+// even if the launcher dies before sending the SCM_RIGHTS message.
+fn gl_supply_slot() -> i64 { return gl_state()+4088; }
+
+export fn gl_abandoned() -> i64 {
+    let slot = gl_supply_slot();
+    let pid = buffer_get(slot);
+    buffer_set(slot,0);
+    return pid;
+}
+
 export fn gl_supply(fd: i64) -> i64 {
     let owner = sys_getppid();
     if fd < 0 || fd > 2147483647 || owner <= 0 { host_fail(); }
@@ -30,7 +42,9 @@ export fn gl_supply(fd: i64) -> i64 {
         }
         // CLONE_PARENT. The event loop joins this sibling by its exact
         // PID using the same __WCLONE contract as wt_request_worker.
-        pid = sys_clone(0x8000,0,0,0,0);
+        let slot = gl_supply_slot();
+        if buffer_get(slot) != 0 { host_fail(); }
+        pid = sys_clone(0x108000,0,slot,0,0);
         if pid == 0 {
             let _ = sys_close(left);
             let _ = sys_close(fd);
@@ -63,6 +77,7 @@ export fn gl_receive(fd: i64) -> i64 {
         gl_frame(frame);
         let rc = sys_gl_recvmsg(fd,frame,0x40000000);
         if rc == -4 { continue; }
+        if rc == 0 || rc == -104 { return -32; }
         if rc != 8 || (frame[6] & 40) != 0 { host_fail(); }
         break;
     }
@@ -70,5 +85,6 @@ export fn gl_receive(fd: i64) -> i64 {
     if pid < 0 && frame[5] == 0 { return pid; }
     if pid <= 0 || pid > 2147483647 || frame[5] != 24 || frame[9] != 20 ||
         frame[10] != 0x100000001 || frame[11] < 0 || frame[11] > 2147483647 { host_fail(); }
+    if gl_abandoned() != pid { host_fail(); }
     return (pid << 32) | frame[11];
 }

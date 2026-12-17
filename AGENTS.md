@@ -147,3 +147,7 @@ one-frame and pinned 33-frame fixtures. Coordinate the compact layout
 and default JS snapshot gaps with the SQLite owner. Any future reduction
 in WAL scans must preserve generation validation, end marks and revision
 ownership. Never trade read consistency for a timing or byte budget.
+
+Keep the single family-wide transfer credit and exact joins when replacing
+a failed launcher. Prove liveness on existing client connections and keep
+the clean fork boundary free of databases, listeners and client sockets.

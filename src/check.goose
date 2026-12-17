@@ -113,6 +113,8 @@ fn main() {
 // The parent reaps the supplied sibling even after the template exits.
 // Leave an unread packet on each previous channel and force fd reuse.
 fn check_supply() {
+    check(linux::adopt_descendants() == 0,"initialize transfer");
+    check_unreceived();
     let template,control = linux::fork_worker();
     check(template >= 0,"template");
     var buf: u8[2] = [0;2];
@@ -144,4 +146,24 @@ fn check_supply() {
         check(linux::close(fd) == 0,"release channel");
     }
     check(linux::close(control) == 0,"release control");
+}
+
+// Lose the launcher after clone and leave the transferred right queued.
+// Closing control must release the peer and permit an exact sibling join.
+fn check_unreceived() {
+    let launcher,fd = linux::fork_worker();
+    check(launcher >= 0,"fork spare");
+    if launcher == 0 {
+        let channel = linux::supply_worker(fd);
+        if channel >= 0 {
+            var byte: u8[1] = [0];
+            check(linux::read(channel,byte) == 0,"release queued endpoint");
+            exit(4);
+        }
+        exit(0);
+    }
+    check(linux::join(launcher)==0 && linux::close(fd)==0,"drop transfer");
+    let orphan = linux::abandoned_worker();
+    check(orphan > 0 && linux::join(orphan) == 4<<8,"join undelivered sibling");
+    check(linux::abandoned_worker() == 0,"one loss receipt");
 }
