@@ -13,6 +13,7 @@ import secrets
 import select
 import subprocess
 import tempfile
+import time
 
 import test_event as ev
 from event_loop import replace
@@ -230,6 +231,29 @@ def workers(proc):
     return ids
 
 
+def footprint(proc):
+    server = Path("/proc")/str(proc.pid)
+    # An HTTP body can reach the client just before the server closes
+    # its accepted fd. Wait only for that close, with the same deadline
+    # as the request. No other descriptor or map gets a grace period.
+    deadline = time.monotonic()+5
+    while True:
+        try:
+            handles = sorted(str(f.readlink()) for f in (server/"fd").iterdir())
+        except FileNotFoundError:
+            handles = []
+        if sum(h.startswith("socket:") for h in handles) == 2:
+            break
+        assert proc.poll() is None and time.monotonic() < deadline, handles
+        time.sleep(.005)
+    maps = (server/"maps").read_text().splitlines()
+    # Compare anonymous executable extents without requiring fixed addresses.
+    code = sorted(int(end,16)-int(start,16) for line in maps
+                  if "x" in line.split()[1] and len(line.split()) == 5
+                  for start,end in [line.split()[0].split("-")])
+    return handles, code
+
+
 def rotate(port,proc,post,path,command,cancel):
     before = workers(proc)
     with ThreadPoolExecutor(1) as pool, ev.request(
@@ -312,6 +336,22 @@ def run(elf,work):
             assert rotate(port,proc,post,"/v1/admin/rollback",command,True)==first
             route(port,"first")
             replay(port)
+            # Rotate between both existing IDs without a fresh supervisor.
+            # Reuse each old receipt during both drain and reset.
+            steady = footprint(proc)
+            assert steady[1], "expected anonymous native code"
+            for cycle in range(3):
+                for target,version in ((second,"second"),(first,"first")):
+                    command = dict(worker="w",deployment_id=target)
+                    cancel = (cycle%2 == 0) == (target == second)
+                    assert rotate(port,proc,post,"/v1/admin/rollback",command,cancel) == target
+                    route(port,version)
+                    if target == first:
+                        replay(port)
+                        observed = footprint(proc)
+                        assert observed == steady, (observed,steady)
+            print("PASS six further warm rollbacks, stable supervisor fds and anonymous code bytes",
+                  len(steady[0]),sum(steady[1]),flush=True)
         stock(root,first,history)
         stock_memory(root,["first","second"])
         with launch(elf,root) as (port,_,proc):

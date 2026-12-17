@@ -88,7 +88,7 @@ when connecting the SQLite project's compiled callback owner. Replace
 the staged command producer at that boundary. Keep delivery, worker-loss
 detection and teardown here, and keep recovery semantics in SQLite.
 
-Use L59–60 for authenticated warm rotation and deployed Memory. Keep
+Use L59–61 for authenticated warm rotation and deployed Memory. Keep
 the paired JS, persistence and stock integrity checks on one unchanged
 static binary. Next port worker loss detection and receipt reconciliation
 from the isolated dispatch tests to the persistent scheduler. Reject

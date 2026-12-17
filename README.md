@@ -215,7 +215,7 @@ paths to include first deployment, recovery and rollback.
 
 ## Registered native DD
 
-[L60 and L59](SPEC.md#l60--deployed-memory-during-warm-replacement)
+[L59–61](SPEC.md#l61--repeated-warm-rollback-and-template-retirement)
 require three private histories. Run on Linux x86-64 from this checkout.
 
 ```sh

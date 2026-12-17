@@ -1934,3 +1934,38 @@ schedules. Replayed the paired workflow step with optional and missing
 required inputs. Local execution used cached pinned source objects for
 the five SorinS modules. GitHub did not schedule the preceding L59
 jobs due to billing. This local result does not cover hosted execution.
+
+## L61 — repeated warm rollback and template retirement
+
+Extend the same L60 persistent command. After the initial warm rollback,
+alternate between the same two durable deployment IDs for three complete
+round trips on one live supervisor. Each transition starts with an
+in-flight gzip response from a deployed Memory retry. Alternate orderly
+drain and reset on both routes. Recheck actual response versions, gzip
+bytes, the pending queues, both durable receipts and independent stock
+recovery. The final revision, command and effect counts must remain two.
+
+Check the supervisor's descriptor targets, including duplicate counts,
+and the list of anonymous executable mapping sizes at the same restored
+route before and after each round trip. Wait up to five seconds for the
+server to finish closing accepted sockets and require the two listeners.
+Comparing immediately on receipt of the final HTTP byte is unsynchronized.
+An earlier -O0 comparison failed before the harness recorded the differing
+targets. The check still requires exact equality, with the two snapshots
+included on failure. This covers descriptor and code lifetime at those
+boundaries. It does not establish a total heap bound or production safety.
+
+On every insert and removal rebuild the bounded inherited template table
+from the live DD cache, checking each native ID and tag. Previously the
+table could retain a closed ID until the next compile. In the independent
+registered entry join the cores, forget the middle key of the cache and
+check the native ID is dead, all survivors match and the retired key is
+absent before another compile. Full shutdown must leave no slots. The
+guest probe and persistent server are built in one audited invocation
+but remain distinct executables.
+
+Both x86-64 profile runs passed, with 20 open descriptors and 3272704
+anonymous executable bytes at each repeated first-route observation.
+The same per-profile ELF passed the admitted JS and WebCrypto checks.
+Cold builds took 27.679 seconds at -O0 and 53.855 seconds at -O2. These
+figures cover local concurrent testing only.

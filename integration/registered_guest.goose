@@ -62,6 +62,15 @@ fn main() {
     lookup(fd,wire);
     assert(!scriptw_compile(6,source,"",err) && err[..] == "new module requires a new generation");
     assert(core_threads[0] >= 0 && script_owners[0] == 0 && script_owners[1] == 0);
+    join_script_executors();
+    let old = inherited[1].native;
+    assert(inherited[1].key == 2 && guest_index(old) >= 0);
+    script_forget(2);
+    assert(guest_index(old) < 0 && script_cache.modules.len == 4);
+    for item,i in script_cache.modules {
+        assert(inherited[i].key == item.key && inherited[i].native == item.native);
+    }
+    for entry in inherited { assert(entry.key != 2 && entry.native != old); }
     script_shutdown();
     for slot in guests { assert(slot.id == 0); }
     for entry in inherited { assert(entry.key == 0); }

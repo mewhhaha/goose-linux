@@ -78,7 +78,7 @@ def bind(host):
     drop = "    while script_cache.modules.len > 0 { script_remove(script_cache.modules.len-1); }"
     host = replace(host, drop, "")
     host = replace(host, "        script_threads[lane] = -1;\n    }\n}",
-                   "        script_threads[lane] = -1;\n    }\n"+drop+"\n    inherited = [Template {};8];\n}")
+                   "        script_threads[lane] = -1;\n    }\n"+drop+"\n}")
     # Quiescence is enforced by the DD scheduler, after the last
     # continuation returns. Retain immutable code on failed staging.
     host = replace(host,"fn script_shutdown() {","fn join_script_executors() {")
@@ -151,12 +151,22 @@ def install(tree, src):
         live_registered.install_workers(dest,src)
     host = root/"scriptw/host.goose"
     text = bind(host.read_text())
-    text = replace(text, "    script_cache.bytes.append(bytes);", """    script_cache.bytes.append(bytes);
-    inherited = [Template {};8];
-    for item,i in script_cache.modules { inherited[i] = Template { item.key,item.native,item.tag }; }""")
+    for marker in ("    script_cache.bytes.append(bytes);", "    let _ = script_cache.modules.pop();"):
+        text = replace(text,marker,marker+"\n    refresh_templates();")
     host.write_text(text+"""
 struct Template { key: i64 = 0, native: i64 = 0, tag: u64 = 0 }
 var inherited: Template[8] = [Template {};8];
+
+// A forget may be followed by a fork without an intervening compile.
+// Never publish a retired native ID in that child's snapshot.
+fn refresh_templates() {
+    inherited = [Template {};8];
+    for item,i in script_cache.modules {
+        let slot = guest_index(item.native);
+        assert(slot >= 0 && guests[slot].template && guests[slot].tag == item.tag);
+        inherited[i] = Template { item.key,item.native,item.tag };
+    }
+}
 """)
 
 
