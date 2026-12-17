@@ -87,3 +87,33 @@ Keep reservation ordering visible in these tests. L25–26 are immutable
 backup gates. Neither exercises this live ABI. Use goose-linux for the
 file, lock, shared mapping and poll layers. Keep SQL interpretation,
 statement lifetime and data_version semantics in goose-sqlite.
+
+## L36 — opt-in same-memory read owner
+
+`GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_sql_owner.py ../goose-sqlite`
+and the -O0 equivalent use SQLite
+[9575382](https://github.com/mewhhaha/goose-sqlite/tree/957538277c44ed500fd01301995f5f1a7278fab1).
+This intentionally pins the read-only plan set. Its scripts/dd_link.py
+supplies typed forwarding and the three memory64 address and copy
+intrinsics. It consumes this project's current pager and runner. The
+build compares the catalogs, checks provider and consumer signatures
+before binding, rejects residual SQL imports in the scoped Wasm and
+audits compiler inputs and ELF independently. The raw scoped entry uses
+the real DD sqlite/host.goose and storage functions. There is no pointer
+exchange between distinct linear memories.
+
+On a stock WAL shard using DD's six DDL statements, test a 64-bit floor,
+bound Memory versions including embedded NUL text, copied parameters,
+a mutable stock writer under a pinned statement, 34 connections, invalid
+statements, cross-owner and recycled handles, and descriptor and mapping
+release before process exit. The stock oracle alone mutates rows. Also
+compare main and WAL bytes around read/error calls and finish with stock
+checkpoint and integrity checks.
+
+Fourteen functions are available only for these plans. Keep writes,
+transactions, checkpoint, observer, pending, Memory pin and data-version
+paths unavailable. The eight unbound imports are enumerated by
+`UNBOUND` in the test. A newer SQLite KV writer needs a separate
+ownership and contention gate before inclusion here. Next coordinate
+observer invalidation and snapshot lifetime with the SQL owner. L23
+continues to check the original full server independently.

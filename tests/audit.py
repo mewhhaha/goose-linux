@@ -24,6 +24,21 @@ def static_elf(path):
         raise SystemExit(f"missing LOAD or present INTERP/DYNAMIC segments in {path}")
 
 
+def check_trace(log):
+    seen = set()
+    for line in log.read_text().splitlines():
+        if "execveat(" in line:
+            raise SystemExit(f"unclassified exec: {line}")
+        executable = re.search(r'\bexecve\("([^"]+)"', line)
+        if executable:
+            seen.add(Path(executable[1]).name)
+        if re.search(r'\bopen(?:at2?)?\(.*"[^"]+\.(?:a|o|obj|c|cc|cpp|s|S)"', line):
+            raise SystemExit(f"unexpected native build input: {line}")
+    if seen - TOOLS or not {"goosew", "wtime-aot", "wtime-aot.elf"} <= seen:
+        raise SystemExit(f"unexpected tool set {sorted(seen)}")
+    return seen
+
+
 def audit(source, verify=None, *, large_host=False):
     with tempfile.TemporaryDirectory() as work:
         out = Path(work)
@@ -36,17 +51,7 @@ def audit(source, verify=None, *, large_host=False):
                         "trace=execve,execveat,open,openat,openat2", "-o", log,
                         "./build.py", *(["--large-host"] if large_host else []), source], cwd=ROOT, env=env, check=True, timeout=240)
         elapsed = time.monotonic() - start
-        seen = set()
-        for line in log.read_text().splitlines():
-            if "execveat(" in line:
-                raise SystemExit(f"unclassified exec: {line}")
-            executable = re.search(r'\bexecve\("([^"]+)"', line)
-            if executable:
-                seen.add(Path(executable[1]).name)
-            if re.search(r'\bopen(?:at2?)?\(.*"[^"]+\.(?:a|o|obj|c|cc|cpp|s|S)"', line):
-                raise SystemExit(f"unexpected native build input: {line}")
-        if seen - TOOLS or not {"goosew", "wtime-aot", "wtime-aot.elf"} <= seen:
-            raise SystemExit(f"unexpected tool set {sorted(seen)}")
+        seen = check_trace(log)
         stem = "store_runner" if source == "--native-runner" else Path(source).stem
         wasm = (out / (stem + ".wasm")).read_bytes()
         if wasm[:8] != b"\0asm\1\0\0\0":

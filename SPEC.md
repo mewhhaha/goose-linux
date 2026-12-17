@@ -1076,3 +1076,11 @@ that change. This is specific to immutable deployments. A live update
 needs a new, independently validated worker generation and a drain of
 the old one. Moving handles through command packets would couple the
 queue to mutable address-space lifetime and is deliberately excluded.
+
+## L36 — read-only DD statement owner
+
+[Memory64 SQL ownership and test command](SQL_ABI.md#l36--opt-in-same-memory-read-owner).
+`GOOSE_REQUIRE_SQLITE=1` now also requires L36. The private checkout
+must contain both L25 and L36 pins. This is the synchronous DD statement
+contract with the real Goose SQLite provider, independent of L33's
+immutable backup loader. No writes or observer callbacks are enabled.
