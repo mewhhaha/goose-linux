@@ -33,20 +33,36 @@ fn promote(i: i64) {
         var pause = linux::PollSet {};
         let _ = linux::wait(pause,1);
     }
-    assert(remaining_reserves > 0);
-    remaining_reserves--;
-    let replacement = reserves[remaining_reserves];
-    reserves[remaining_reserves] = SqlChannel {};
-    sql_channels[i].pid = replacement.pid;
-    sql_channels[i].fd = replacement.fd;
-    if dead.shard < 0 {
-        assert(linux::write(replacement.fd,"a") == 1);
-    } else {
-        // The first record of a cold standby is evidence only. It must
-        // never reach the dispatcher, even if the original was unread.
-        assert(sql_intents[i].bytes.len >= 88);
-        assert(linux::write(replacement.fd,sql_intents[i].bytes[..]) == sql_intents[i].bytes.len);
+    sql_channels[i].pid = 0;
+    sql_channels[i].fd = -1;
+    while remaining_reserves > 0 {
+        remaining_reserves--;
+        let next = reserves[remaining_reserves];
+        reserves[remaining_reserves] = SqlChannel {};
+        if activate(i,next) { break; }
     }
+}
+
+// Never forward an uncertain write. Only a standby's first record
+// carries recovery evidence. It is consumed before any dispatcher starts.
+fn activate(i: i64, next: SqlChannel) -> bool {
+    if sql_channels[i].shard < 0 {
+        if linux::write(next.fd,"a") != 1 { discard_cold(next); return false; }
+    } else {
+        assert(sql_intents[i].bytes.len >= 88);
+        if linux::write(next.fd,sql_intents[i].bytes[..]) != sql_intents[i].bytes.len {
+            discard_cold(next);
+            return false;
+        }
+    }
+    sql_channels[i].pid = next.pid;
+    sql_channels[i].fd = next.fd;
+    return true;
+}
+
+fn any_sql() -> bool {
+    for lane in sql_channels { if lane.pid > 0 { return true; } }
+    return false;
 }
 
 fn get_packet(fd: i64, buf: u8[>..]&, timeout: i64) -> bool {
@@ -72,7 +88,7 @@ fn decode_record(buf: const u8[:]) -> SqlJob {
 }
 
 fn available_sql() -> i64 {
-    for lane,i in sql_channels { if lane.shard < 0 { return i; } }
+    for lane,i in sql_channels { if lane.pid > 0 && lane.shard < 0 { return i; } }
     return -1;
 }
 
@@ -117,6 +133,17 @@ fn sql_result(buf: u8[>..]&, serial: i64, shard: i64, ok: bool,
 fn dd_db_poll(out: u8[>..]&, memory: MemoryResult&) -> i64 {
     for lane,i in sql_channels {
         if lane.shard < 0 { continue; }
+        if lane.pid == 0 {
+            // No reserve available. Fail the request once and let the
+            // scheduler verify KV evidence or quarantine the shard. A
+            // later replenishment must start with an empty inbox.
+            let lost = decode_record(sql_intents[i].bytes[..]);
+            memory = MemoryResult {};
+            if lost.write || lost.group_count != 0 || lost.memory { memory.floor = -1; }
+            sql_channels[i].shard = -1;
+            sql_intents[i].bytes.clear();
+            return -2-lost.token;
+        }
         let flags = linux::wait_one(lane.fd,linux::READ,0);
         if flags == 0 || flags == linux::INTR { continue; }
         var buf: u8[>..] = [];
@@ -229,39 +256,101 @@ fn supervise_sql(parent: i64) {
     exit(0);
 }
 
+// One clean template, one in-flight supply, two reserves and four
+// active lanes. Only the loop owns the supervisor endpoints and joins.
+var launcher: SqlChannel = SqlChannel {};
+var supplying: bool = false;
+var retry_supply: i64 = 0;
+var show_launcher: bool = false;
+
+fn discard_cold(lane: SqlChannel) {
+    tcp::forget_socket(lane.fd);
+    assert(linux::close(lane.fd) == 0);
+    assert(linux::join(lane.pid) >= 0);
+}
+
+fn replenish() {
+    if supplying || remaining_reserves == reserves.len || clock_ns() < retry_supply { return; }
+    assert(linux::write(launcher.fd,"r") == 1);
+    supplying = true;
+}
+
+fn accept_supply(draining: bool) {
+    assert(supplying);
+    let pid,fd = linux::receive_worker(launcher.fd);
+    supplying = false;
+    if pid < 0 {
+        retry_supply = clock_ns()+250000000;
+        return;
+    }
+    let lane = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
+    if draining { discard_cold(lane); return; }
+    for i in sql_channels.len {
+        if sql_channels[i].pid == 0 {
+            let _ok = activate(i,lane);
+            return;
+        }
+    }
+    assert(remaining_reserves < reserves.len);
+    reserves[remaining_reserves] = lane;
+    remaining_reserves++;
+}
+
 fn start_sql_workers() {
-    if sql_channels[0].pid != 0 { return; }
+    if launcher.pid != 0 { return; }
     assert(ddsql::pool.len == 0 && linux::adopt_descendants() == 0);
-    for i in sql_channels.len+reserves.len {
-        let pid,fd = linux::fork_worker();
-        assert(pid >= 0);
-        if pid == 0 {
-            tcp::detach_server_sockets();
-            if i >= sql_channels.len { standby_sql(fd); }
-            supervise_sql(fd);
-            exit(1);
+    let pid,fd = linux::fork_worker();
+    assert(pid >= 0);
+    if pid == 0 {
+        tcp::detach_server_sockets();
+        var cmd: u8[>..] = [];
+        while get_packet(fd,cmd,-1) {
+            if cmd[..] == "x" { break; }
+            assert(cmd[..] == "r" && ddsql::pool.len == 0);
+            let channel = linux::supply_worker(fd);
+            if channel >= 0 {
+                standby_sql(channel);
+                supervise_sql(channel);
+                exit(1);
+            }
         }
-        let lane = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
-        if i < sql_channels.len { sql_channels[i] = lane; }
-        else {
-            reserves[remaining_reserves] = lane;
-            remaining_reserves++;
-        }
+        exit(0);
+    }
+    launcher = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
+    for _ in sql_channels.len+reserves.len {
+        replenish();
+        assert(supplying && linux::wait_one(fd,linux::READ,5000) == linux::READ);
+        accept_supply(false);
+    }
+    assert(remaining_reserves == reserves.len);
+    if show_launcher {
+        var line: u8[>..] = [];
+        format_int(line,pid);
+        line.push(10);
+        write_stdout(line);
+        flush_stdout();
     }
 }
 
 fn db_drain_workers() {
+    if launcher.pid == 0 { return; }
+    if supplying {
+        assert(linux::wait_one(launcher.fd,linux::READ,5000) == linux::READ);
+        accept_supply(true);
+    }
+    assert(linux::write(launcher.fd,"x") == 1 && linux::join(launcher.pid) == 0);
+    tcp::forget_socket(launcher.fd);
+    assert(linux::close(launcher.fd) == 0);
+    launcher = SqlChannel {};
     for i in remaining_reserves {
-        let lane = reserves[i];
-        assert(linux::write(lane.fd,"x") == 1 && linux::join(lane.pid) == 0);
-        tcp::forget_socket(lane.fd);
-        assert(linux::close(lane.fd) == 0);
+        discard_cold(reserves[i]);
         reserves[i] = SqlChannel {};
     }
     remaining_reserves = 0;
     for lane,i in sql_channels {
+        assert(lane.shard == -1);
         if lane.pid == 0 { continue; }
-        assert(lane.shard == -1 && linux::write(lane.fd,"x") == 1);
+        assert(linux::write(lane.fd,"x") == 1);
         assert(linux::join(lane.pid) == 0);
         tcp::forget_socket(lane.fd);
         assert(linux::close(lane.fd) == 0);
@@ -269,18 +358,39 @@ fn db_drain_workers() {
     }
 }
 
-// Data and readiness share a kernel record. Observe hung-up supervisors
-// even without a fetch. Leave DD's connection handles in their own set.
 fn wait_sql(poll: tcp::PollSet&, timeout: i64) -> i64 {
+    replenish();
     let first = poll.handles.len;
-    for lane in sql_channels { tcp::watch(poll,lane.fd,false); }
-    let n = tcp::wait(poll,timeout);
-    if n > 0 {
-        for i in sql_channels.len {
-            if (tcp::ready(poll,first+i) & tcp::CLOSED) != 0 { promote(i); }
-        }
+    tcp::watch(poll,launcher.fd,false);
+    var slots: i64[4] = [-1;4];
+    for lane,i in sql_channels {
+        if lane.pid == 0 { continue; }
+        slots[i] = poll.handles.len;
+        tcp::watch(poll,lane.fd,false);
     }
-    for _ in sql_channels.len {
+    let cold = poll.handles.len;
+    for i in remaining_reserves { tcp::watch(poll,reserves[i].fd,false); }
+    var delay = timeout;
+    if !supplying && remaining_reserves < reserves.len && (delay < 0 || delay > 250) { delay = 250; }
+    let n = tcp::wait(poll,delay);
+    if n > 0 {
+        var i = remaining_reserves;
+        while i > 0 {
+            i--;
+            if (tcp::ready(poll,cold+i) & tcp::CLOSED) == 0 { continue; }
+            discard_cold(reserves[i]);
+            remaining_reserves--;
+            reserves[i] = reserves[remaining_reserves];
+            reserves[remaining_reserves] = SqlChannel {};
+        }
+        for slot,j in slots {
+            if slot >= 0 && (tcp::ready(poll,slot) & tcp::CLOSED) != 0 { promote(j); }
+        }
+        let ready = tcp::ready(poll,first);
+        assert((ready & tcp::CLOSED) == 0);
+        if (ready & tcp::READ) != 0 { accept_supply(false); }
+    }
+    while poll.handles.len > first {
         let _id = poll.handles.pop();
         let _fd = poll.fds.pop();
     }

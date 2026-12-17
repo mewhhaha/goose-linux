@@ -1,6 +1,6 @@
 """Persistent Scriptw KV. Compare failed HTTP outcomes to stock snapshots."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
 import hashlib
 import os
 from pathlib import Path
@@ -10,7 +10,8 @@ import sqlite3
 import tempfile
 
 import dd
-from live_registered import dispatchers, ev, launch, lose_supervisor, replacement, stock, writer_pid
+from live_registered import empty_reserves, full_pool, hold_supply
+from live_registered import children, dispatchers, ev, launch, lose_supervisor, replacement, stock, writer_pid
 
 
 def stock_kv(root, value, version):
@@ -40,19 +41,27 @@ def check_kv(elf, work):
     def call(port,name,status=200):
         return ev.read(port,name,status,host="w.example.com")
 
-    for cut,outer,conflict in ((9,True,False),(6,False,False),(7,False,False),(6,True,False),
-                               (7,True,False),(8,True,False),(7,True,True)):
+    cuts = ((9,True,False),(6,False,False),(7,False,False),(6,True,False),
+            (7,True,False),(8,True,False),(7,True,True))
+    schedules = [(c,o,x,False) for c,o,x in cuts]+[(c,o,x,True) for c,o,x in cuts if o]
+    for cut,outer,conflict,empty in schedules:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with launch(elf,root,cut) as (port,post,proc):
+            # Exercise every outer loss with zero cold capacity. The three
+            # surviving dispatchers must not consume the failed intent.
+            with launch(elf,root,cut,report_launcher=empty) as (port,post,proc):
                 active = post("/v1/deploy",cmd)["deployment_id"]
                 if cut != 8:
                     assert call(port,"a") == call(port,"read") == a
-                with ThreadPoolExecutor(1) as pool:
+                with hold_supply(proc) if empty else nullcontext(), ThreadPoolExecutor(1) as pool:
+                    if empty:
+                        empty_reserves(proc,elf)
                     pending = pool.submit(call,port,"b",500)
                     victim = writer_pid(proc,elf)
                     lanes = dispatchers(proc,elf)
                     parent, = (pid for pid,v in lanes.items() if v == victim)
+                    if empty:
+                        assert len(children(proc)) == 6  # launcher, core and four lanes
                     if conflict:
                         # Stock writer commits after DD closed the database but
                         # before the queued provisional result is released.
@@ -65,8 +74,15 @@ def check_kv(elf, work):
                     else:
                         os.kill(victim,signal.SIGKILL)
                     assert b"KV put failed" in pending.result(timeout=6)
-                    if outer:
+                    if outer and not empty:
                         replacement(proc,elf,lanes,parent)
+                    if empty:
+                        remaining = dispatchers(proc,elf)
+                        assert remaining == {k:v for k,v in lanes.items() if k != parent}
+                        assert not Path("/proc",parent).exists()
+                        assert not Path("/proc",str(victim)).exists()
+                if empty:
+                    full_pool(proc,elf,8)
                 value,version = (a,1) if cut in (6,9) else (b,2 if cut==7 else 1)
                 if conflict:
                     value = b"intervening"

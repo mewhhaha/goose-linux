@@ -2231,7 +2231,7 @@ an activation marker or an evidence-only record. A promoted process
 never executes that record. On uncertain writes reconcile independently,
 fail the request and only then permit reuse. Start a fresh dispatcher.
 Do not fork from a live server with guest, listener and database handles.
-The allowance is two outer failures per boot. Reserve loss, depletion
+L67 originally allowed two outer failures per boot. See L72 for replenishment. Reserve loss, depletion
 followed by another exit, a stuck supervisor, shared script/encoder
 queue loss and main server exit remain outside the recovery guarantee.
 
@@ -2372,3 +2372,49 @@ rights, malformed records, ancillary truncation (including receive-side
 fd exhaustion) and loss of the control connection remain fatal. Do not
 expose either endpoint or these imports to untrusted guests. Additional
 ABIs need independently verified syscall, structure and lifecycle tests.
+
+## L72 — finite SQL capacity and replenishment
+
+Run L70's ordinary persistent command in both profiles. This supersedes
+L67's two-loss lifetime allowance. Before storage or listeners, fork a
+single clean launcher. Request four active lanes and two spares through
+L71. Retain one outstanding refill at most. Poll the launcher and idle
+reserves on the same DD wait as the four live inboxes. Fill vacant lanes
+before replenishing spare capacity. Preserve the 65536-byte packet,
+one in-flight record per lane, serial and logical shard across replacement.
+After initial provisioning a reported socketpair/clone failure defers
+another supply request by at least 250 ms. No fork from the active loop.
+
+Join the prior supervisor and drain adopted dispatchers before resolving
+any write. A cold activation receives only evidence or an empty start.
+With no standby, retire an outstanding intent once, send an explicit
+failure and retain the L69 exact KV proof or quarantine. A later supply
+cannot forward that mutation. Unproven Memory effects remain unavailable.
+With no live lanes the non-memoized operation must fail without waiting
+for the launcher. Stop accepting new work before draining the outstanding
+supply, launcher, reserves, supervisors and dispatchers.
+
+* The seven L69 schedules still run. Repeat the five outer cuts while the
+  test holds the launcher and consumes both standbys. Require three
+  unrelated dispatcher identities to survive, the lost pair to disappear,
+  stock row and version evidence, explicit errors, safe reuse or quarantine,
+  full replenishment and restart.
+* After eight idle dispatcher losses, repeat three full pool outages.
+  Twice consume both reserves and once terminate both idle reserves.
+  On each cycle remove all four active supervisors while supply is paused.
+  Verify the same HTTP keep-alive peer before loss, with no SQL capacity,
+  after a failed Memory call and after replenishment. Require the original
+  durable effect, no duplicate mutation, four dispatcher pairs, two
+  standbys, one launcher, the same parent descriptor categories and
+  anonymous executable extents, and no surviving children on shutdown.
+  With a warm core and two encoders require ten direct children and
+  eleven child socket references. Tests use only their own process group.
+
+Linux x86-64 clone workers remain distinct from native threads or
+continuations. The launcher, main loop, shared core and encoder owners
+are still single failure domains. No claim covers a stuck active process,
+a launcher stalled through shutdown, kernel resource exhaustion, concurrent
+external writes, or loss of the main process. Separate release gates remain
+for those cases, full SQL semantics, production authority, independent
+review, and deployment. Healthy keep-alive does not imply uninterrupted
+storage access. No other platform is qualified by this test.

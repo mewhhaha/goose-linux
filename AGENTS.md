@@ -134,3 +134,9 @@ provider update run the paired workflow and record the actual revisions.
 Keep L71 transfer private to the trusted host. Preserve the exact-parent
 join test and control socket isolation when evolving the SQL service.
 Require separate evidence for a new kernel ABI or a threaded launcher.
+
+Keep the L72 no-capacity cases and ordinary keep-alive peer. Preserve
+the original provider tuple as the matched control on pin refreshes.
+Compare end-to-end base and WAL costs separately. Long term, require
+bounded admission, liveness and an independently recoverable owner for
+every queue before removing the process-worker restrictions.

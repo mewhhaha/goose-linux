@@ -248,8 +248,9 @@ supervisor replaces that dispatcher without replay. The gate also exercises
 eight idle replacements and checks continued service on other connections.
 Single-key KV failures check prior or published storage before reuse.
 Unknown outcomes quarantine the shard. See L69 in SPEC.md.
-Two cold reserves cover SQL supervisor loss. Other shared queue owners
-remain fail-stop. See the L67 process and capacity limits in SPEC.md.
+A cold launcher replenishes four SQL lanes and two reserves. Non-memoized
+operations fail when every lane is unavailable. Other shared queue owners
+remain fail-stop. See the L72 process and capacity limits in SPEC.md.
 Private rotation defers one control request while public Scriptw clients
 continue on the active version. Trust and storage grants are
 fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
