@@ -2209,3 +2209,35 @@ traces and ELF audits passed. Cold times are concurrent local observations.
 | --- | ---: | --- |
 | -O0 | 26.614 | 3dd2e56be0ed74cf127d91b977897d5738b11eaa36a4d553b9f5393124f86462 |
 | -O2 | 52.604 | ecf2cd5d348b8487fee95d3d74a5007f333200d3ff6149a8ec9f4f8236f91579 |
+
+## L67 — SQL supervisor replacement
+
+Run the L64 ordinary paired command. L66's four independent inboxes still
+have one credit each. Before opening storage or listening, fork two cold
+reserve processes. Retain the original record at the event loop until a
+checked supervisor reply is consumed. Retaining at most four 65536-byte
+records allows recovery without guessing whether a failed peer dequeued.
+
+Install PR_SET_CHILD_SUBREAPER on this dedicated single-threaded Linux
+x86-64 host before forking. wtime uses zero-signal clone children with
+PR_SET_PDEATHSIG and checks the parent after clone. First join the failed
+supervisor via WAIT_CLONE. Then drain only ordinary adopted child statuses
+until ECHILD. Stop on unexpected errors or 1000 unsuccessful waits. The
+host must own the entire process tree and have no ordinary children or
+competing waiters. This is unsuitable for a general embedding process.
+
+Promote a reserve on hangup or failed submission. Its first message is
+an activation marker or an evidence-only record. A promoted process
+never executes that record. On uncertain writes reconcile independently,
+fail the request and only then permit reuse. Start a fresh dispatcher.
+Do not fork from a live server with guest, listener and database handles.
+The allowance is two outer failures per boot. Reserve loss, depletion
+followed by another exit, a stuck supervisor, shared script/encoder
+queue loss and main server exit remain outside the recovery guarantee.
+
+The persistent test consumes both reserves after eight idle dispatch
+replacements. Verify all unrelated lanes and the active command, and
+require disappearance of each dead supervisor and its dispatcher.
+Repeat both L65 grouped cuts by terminating the outer process during
+the commit. Require the same HTTP, gzip, stock and restart observations,
+including zero leaked descendants. Initial -O0 direct run passed.

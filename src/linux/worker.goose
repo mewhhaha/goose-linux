@@ -37,3 +37,11 @@ fn cancel(pid: i64) -> i64 {
 // Use only in a standalone command that exits after shutdown. The runner
 // blocks SIGINT/SIGTERM for this thread. Closing the fd does not undo that.
 extern fn shutdown_fd() -> i64 = "wt_shutdown_fd";
+
+// Only for a dedicated single-threaded process which owns its complete
+// child tree, has no SIGCHLD children of its own and does not exec.
+// Install before spawning. After joining a dead supervisor, wait for
+// its adopted descendants to exit via PR_SET_PDEATHSIG. A live adopted
+// child yields zero. -ECHILD proves the adopted set is empty.
+extern fn adopt_descendants() -> i64 = "gl_adopt";
+extern fn reap_adopted() -> i64 = "gl_reap_adopted";

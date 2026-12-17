@@ -8,6 +8,47 @@ struct SqlChannel {
 }
 var sql_channels: SqlChannel[4] = [SqlChannel {};4];
 
+// The loop keeps the exact intent until accepting a fenced reply.
+// Standbys fork before any database or listener. Never fork an executor
+// from the running event loop with borrowed locks or guest state.
+struct Intent { bytes: u8[..65536] = [] }
+var sql_intents: Intent[4] = [Intent {};4];
+var reserves: SqlChannel[2] = [SqlChannel {};2];
+var remaining_reserves: i64 = 0;
+
+fn promote(i: i64) {
+    let dead = sql_channels[i];
+    assert(linux::join(dead.pid) >= 0);
+    tcp::forget_socket(dead.fd);
+    assert(linux::close(dead.fd) == 0);
+    // Normal (non-clone) children here are exclusively adopted orphans.
+    // Do not reopen a shard until no adopted writer can still publish.
+    var tries = 0;
+    loop {
+        let pid = linux::reap_adopted();
+        if pid == -10 { break; }
+        if pid > 0 || pid == linux::INTR { continue; }
+        assert(pid == 0 && tries < 1000);
+        tries++;
+        var pause = linux::PollSet {};
+        let _ = linux::wait(pause,1);
+    }
+    assert(remaining_reserves > 0);
+    remaining_reserves--;
+    let replacement = reserves[remaining_reserves];
+    reserves[remaining_reserves] = SqlChannel {};
+    sql_channels[i].pid = replacement.pid;
+    sql_channels[i].fd = replacement.fd;
+    if dead.shard < 0 {
+        assert(linux::write(replacement.fd,"a") == 1);
+    } else {
+        // The first record of a cold standby is evidence only. It must
+        // never reach the dispatcher, even if the original was unread.
+        assert(sql_intents[i].bytes.len >= 88);
+        assert(linux::write(replacement.fd,sql_intents[i].bytes[..]) == sql_intents[i].bytes.len);
+    }
+}
+
 fn get_packet(fd: i64, buf: u8[>..]&, timeout: i64) -> bool {
     let ready = linux::wait_one(fd,linux::READ,timeout);
     if ready <= 0 || (ready & linux::READ) == 0 { return false; }
@@ -54,8 +95,10 @@ fn submit_sql(job: const SqlJob&) -> bool {
     put_i64_le(buf,job.key_end);
     put_i64_le(buf,job.cut);
     buf.append(job.batch);
-    assert(linux::write(sql_channels[i].fd,buf[..]) == buf.len);
+    sql_intents[i].bytes.clear();
+    sql_intents[i].bytes.append(buf);
     sql_channels[i].shard = job.token;
+    if linux::write(sql_channels[i].fd,buf[..]) != buf.len { promote(i); }
     return true;
 }
 
@@ -77,12 +120,17 @@ fn dd_db_poll(out: u8[>..]&, memory: MemoryResult&) -> i64 {
         let flags = linux::wait_one(lane.fd,linux::READ,0);
         if flags == 0 || flags == linux::INTR { continue; }
         var buf: u8[>..] = [];
-        assert(get_packet(lane.fd,buf,0) && buf.len >= 40 && get_i64_le(buf,0) == lane.serial);
+        if (flags & linux::HUP) != 0 || !get_packet(lane.fd,buf,0) {
+            promote(i);
+            continue;
+        }
+        assert(buf.len >= 40 && get_i64_le(buf,0) == lane.serial);
         let token = get_i64_le(buf,8);
         assert(token == lane.shard || token == -2-lane.shard);
         memory = MemoryResult { get_i64_le(buf,16),get_i64_le(buf,24),get_i64_le(buf,32) };
         out.append(buf[40..]);
         sql_channels[i].shard = -1;
+        sql_intents[i].bytes.clear();
         return token;
     }
     return -1;
@@ -112,6 +160,20 @@ fn released(fd: i64, serial: i64, job: const SqlJob&, record: const u8[:], reply
     var seal: u8[9] = [0;9];
     return linux::wait_one(fd,linux::READ,5000) == linux::READ &&
         linux::read(fd,seal[..]) == 8 && get_i64_le(seal,0) == serial;
+}
+
+fn standby_sql(parent: i64) {
+    var record: u8[>..] = [];
+    if !get_packet(parent,record,-1) || record[..] == "x" { exit(0); }
+    if record[..] != "a" {
+        var job = decode_record(record[..]);
+        job.cut = 0;
+        var result = MemoryResult {};
+        recover_sql(job,-1,"",result);
+        var reply: u8[>..] = [];
+        sql_result(reply,get_i64_le(record,0),job.token,false,result,"");
+        assert(linux::write(parent,reply[..]) == reply.len);
+    }
 }
 
 fn supervise_sql(parent: i64) {
@@ -167,20 +229,34 @@ fn supervise_sql(parent: i64) {
 
 fn start_sql_workers() {
     if sql_channels[0].pid != 0 { return; }
-    assert(ddsql::pool.len == 0);
-    for i in sql_channels.len {
+    assert(ddsql::pool.len == 0 && linux::adopt_descendants() == 0);
+    for i in sql_channels.len+reserves.len {
         let pid,fd = linux::fork_worker();
         assert(pid >= 0);
         if pid == 0 {
             tcp::detach_server_sockets();
+            if i >= sql_channels.len { standby_sql(fd); }
             supervise_sql(fd);
             exit(1);
         }
-        sql_channels[i] = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
+        let lane = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
+        if i < sql_channels.len { sql_channels[i] = lane; }
+        else {
+            reserves[remaining_reserves] = lane;
+            remaining_reserves++;
+        }
     }
 }
 
 fn db_drain_workers() {
+    for i in remaining_reserves {
+        let lane = reserves[i];
+        assert(linux::write(lane.fd,"x") == 1 && linux::join(lane.pid) == 0);
+        tcp::forget_socket(lane.fd);
+        assert(linux::close(lane.fd) == 0);
+        reserves[i] = SqlChannel {};
+    }
+    remaining_reserves = 0;
     for lane,i in sql_channels {
         if lane.pid == 0 { continue; }
         assert(lane.shard == -1 && linux::write(lane.fd,"x") == 1);
@@ -199,7 +275,7 @@ fn wait_sql(poll: tcp::PollSet&, timeout: i64) -> i64 {
     let n = tcp::wait(poll,timeout);
     if n > 0 {
         for i in sql_channels.len {
-            assert((tcp::ready(poll,first+i) & tcp::CLOSED) == 0);
+            if (tcp::ready(poll,first+i) & tcp::CLOSED) != 0 { promote(i); }
         }
     }
     for _ in sql_channels.len {

@@ -305,14 +305,14 @@ def stock(root,active,history,*,worker="fixture"):
 
 def workers(proc):
     ids = set(children(proc))
-    assert len(ids) == 7, ids  # One core, four SQL supervisors, two encoders.
+    assert len(ids) == 9, ids  # One core, four SQL supervisors, two reserves, two encoders.
     channels = 0
     for pid in ids:
         files = Path("/proc")/pid/"fd"
         n = sum(str(f.readlink()).startswith("socket:") for f in files.iterdir())
-        assert n in (0,2), (pid,n)
+        assert n in (0,1,2), (pid,n)
         channels += n
-    assert channels == 8,channels
+    assert channels == 10,channels
     return ids
 
 
@@ -327,7 +327,7 @@ def footprint(proc):
             handles = sorted(str(f.readlink()) for f in (server/"fd").iterdir())
         except FileNotFoundError:
             handles = []
-        if sum(h.startswith("socket:") for h in handles) == 6:
+        if sum(h.startswith("socket:") for h in handles) == 8:
             break
         assert proc.poll() is None and time.monotonic() < deadline, handles
         time.sleep(.005)
@@ -357,7 +357,7 @@ def rotate(port,proc,post,path,command,cancel):
             assert decoder.eof and not (decoder.unused_data or decoder.unconsumed_tail)
     response = result.result(timeout=12)
     remaining = set(children(proc))
-    assert len(remaining)==6 and remaining < before, (before,remaining)
+    assert len(remaining)==8 and remaining < before, (before,remaining)
     for pid in remaining:
         for f in (Path("/proc")/pid/"fd").iterdir():
             assert "shard-" not in str(f.readlink()), (pid,f)
@@ -435,7 +435,7 @@ def loss(elf, deployment, cut):
                 second = activation.result(timeout=15)["deployment_id"]
             assert not Path("/proc",str(writer)).exists()
             remaining = set(children(proc))
-            assert len(remaining)==6 and remaining < original
+            assert len(remaining)==8 and remaining < original
             route(port,"second")
             expected = b"second/2" if cut==2 else b"second/1"
             if cut == 3:
@@ -487,6 +487,27 @@ def dispatchers(proc, elf):
     return rows
 
 
+def lose_supervisor(proc,elf,pid):
+    child = Path("/proc")/pid
+    assert pid in children(proc) and (child/"exe").samefile(elf)
+    assert os.getpgid(int(pid)) == proc.pid and pid in dispatchers(proc,elf)
+    os.kill(int(pid),signal.SIGKILL)
+
+
+def replacement(proc,elf,prior,lost):
+    deadline = time.monotonic()+5
+    while True:
+        current = dispatchers(proc,elf)
+        if len(current) == 4 and lost not in current:
+            break
+        assert time.monotonic() < deadline, (prior,current)
+        time.sleep(.01)
+    assert not Path("/proc",lost).exists()
+    assert not Path("/proc",str(prior[lost])).exists()
+    assert all(current.get(p) == v for p,v in prior.items() if p != lost)
+    return current
+
+
 def idle_replacement(elf, deployment):
     # No in-flight SQL work or completion event can wake the supervisors.
     with tempfile.TemporaryDirectory() as tmp:
@@ -517,12 +538,20 @@ def idle_replacement(elf, deployment):
                     assert ev.read(port,"count",host="w.example.com") == b"first/1"
                     assert workers(proc) == ids
             assert footprint(proc) == stable
+            for n in (1,2):
+                supervisor = sorted(lanes)[0]
+                lose_supervisor(proc,elf,supervisor)
+                lanes = replacement(proc,elf,lanes,supervisor)
+                ids.remove(supervisor)
+                assert set(children(proc)) == ids
+                assert ev.read(port,"count",host="w.example.com") == b"first/1"
+                assert len(ids) == 9-n
         stock(root,active,{active:cmd["source"]},worker="w")
         stock_memory(root,["first"])
-        print("PASS eight idle dispatcher replacements, stable lanes, handles and durable effect",flush=True)
+        print("PASS eight idle dispatcher and two outer replacements, stable lanes, handles and durable effect",flush=True)
 
 
-def grouped_loss(elf, deployment, cut):
+def grouped_loss(elf, deployment, cut, *, outer=False):
     # 73 and 86 hash to shard 12 for w/M. Hold one ready callback at
     # the test barrier so both enter DD's ordinary adjacent-commit branch.
     cmd = deployment("first")
@@ -548,13 +577,20 @@ def grouped_loss(elf, deployment, cut):
                 original = dispatchers(proc,elf)
                 victim = writer_pid(proc,elf)
                 assert victim in original.values()
-                os.kill(victim,signal.SIGKILL)
-                milestone(proc,b"prior" if cut==4 else b"discarded published receipt")
+                supervisor, = (p for p,v in original.items() if v == victim)
+                if outer:
+                    lose_supervisor(proc,elf,supervisor)
+                else:
+                    os.kill(victim,signal.SIGKILL)
+                    milestone(proc,b"prior" if cut==4 else b"discarded published receipt")
                 for pending in a,b:
                     assert b"Memory operation failed" in pending.result(timeout=5)
                 assert zlib.decompress(prefix+reply.read(),31) == ev.BLOCK*8
-                updated = dispatchers(proc,elf)
-                assert original.keys() == updated.keys() and set(original.values())-set(updated.values()) == {victim}
+                if outer:
+                    replacement(proc,elf,original,supervisor)
+                else:
+                    updated = dispatchers(proc,elf)
+                    assert original.keys() == updated.keys() and set(original.values())-set(updated.values()) == {victim}
             assert request(port,"ok") == b"first"
             if cut==5:
                 assert request(port,"count") == request(port,"retry") == b"first/1"
@@ -563,7 +599,7 @@ def grouped_loss(elf, deployment, cut):
         with launch(elf,root) as (port,_,_):
             assert request(port,"count") == request(port,"retry") == b"first/1"
         stock_memory(root,["first","second"],paired=True)
-        print("PASS grouped callback loss, existing gzip client, stock rows and restart",cut,flush=True)
+        print("PASS grouped callback loss, existing gzip client, stock rows and restart",cut,"outer" if outer else "inner",flush=True)
 
 
 def run(elf,work):
@@ -590,6 +626,7 @@ def run(elf,work):
     idle_replacement(elf,deployment)
     for cut in (4,5):
         grouped_loss(elf,deployment,cut)
+        grouped_loss(elf,deployment,cut,outer=True)
     for cut in (1,2,3):
         loss(elf,deployment,cut)
 

@@ -246,7 +246,8 @@ It terminates the queue-owning SQL dispatcher before and after publication
 during authenticated replacement and grouped callbacks. A dedicated
 supervisor replaces that dispatcher without replay. The gate also exercises
 eight idle replacements and checks continued service on other connections.
-Loss of the outer supervisor or another shared queue owner is still fatal.
+Two cold reserves cover SQL supervisor loss. Other shared queue owners
+remain fail-stop. See the L67 process and capacity limits in SPEC.md.
 Rotation temporarily blocks admission. Trust and storage grants are
 fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`

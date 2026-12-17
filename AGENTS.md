@@ -111,3 +111,8 @@ saturation semantics before expanding authority. Keep recovery evidence
 independent of provisional reply bytes. Prove outer supervisor loss and
 the same ownership contract for each remaining queue before broadening
 reliability claims. Never repair an abandoned lock by clearing it.
+
+Maintain L67's evidence-only standby activation and the distinction
+between native clone joins and adopted child cleanup. Keep cold launch
+authority separate from runtime guest handles. Extend replacement capacity
+only via a clean launcher with measured limits and a verified drain path.
