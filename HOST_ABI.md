@@ -85,3 +85,27 @@ above, the DD wrapper restricts GCM tags to 4, 8 and 12–16 bytes and
 derived outputs to 1 through 1,048,576 bytes. HKDF rejects SHA-1 and
 outputs over 255 digest lengths. Require independent negative and
 known-answer tests before introducing a binding.
+
+## L54 integration and algorithm inventory
+
+[HTTPS D28](https://github.com/mewhhaha/goose-https/blob/f9ab9f535a07d5db67a6a62ceaa2c7eb476a925d/DD_ABI.md)
+now removes all six HTTP imports in the opt-in full link. The typed
+worker owns response sinks and transport shutdown. The approved
+supervisor must arm the fixture, enforce policy and provide slot events
+and generation watch. The full selector never arms it. The separate D28
+JS test has its own policy, DNS and TLS fixtures. Keep it separate from
+claims of live service.
+
+| Remaining call | Existing source at D28 | Missing DD evidence |
+| --- | --- | --- |
+| evp_digest | DD dd_crypto SHA-1 and SHA-256, bigmongoose SHA-1 and SHA-2 including 384 and 512 | All four IDs, exact outputs and rejected IDs through WebCrypto |
+| evp_hmac | DD HMAC-SHA256, bigmongoose hmac with 160, 256, 384 and 512 bit selectors | DD ID translation, empty and long keys, exact lengths |
+| evp_pbkdf2 | bigmongoose kdf.pbkdf2 | All digests, rounds, resource limits and multi-block output |
+| evp_hkdf | bigmongoose hmac.hkdf_extract and expand | General info, salt, length and invalid requests outside TLS key derivation |
+| evp_gcm | bigmongoose gcm_encrypt and gcm_decrypt, D28 tests/crypto.goose AES-256-GCM vector | General DD inputs and truncated tags. Its decrypt routine requires exactly 16 bytes |
+
+The reviewed bigmongoose source is 2ce0e03cbd2322657769d9fa361d95b899f60367.
+This is an inventory, not validation of a WebCrypto provider. Keep
+key material and scratch on the calling executor. No substitution
+for required tag lengths, no unauthenticated plaintext and no success
+for an unsupported operation. Require an independent oracle before binding.

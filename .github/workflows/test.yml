@@ -105,3 +105,12 @@ jobs:
             1) python3 integration/full_dd_native.py --check-blocker "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" ;;
             *) exit 1 ;;
           esac
+      - name: Check the private managed HTTP provider against the strict DD inventory
+        env:
+          GOOSE_REQUIRE_DD_HTTPS: ${{ vars.GOOSE_REQUIRE_DD_HTTPS || '0' }}
+        run: |
+          case "$GOOSE_REQUIRE_DD_HTTPS" in
+            0) echo '::notice::L54 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
+            1) python3 integration/full_dd_native.py --check-blocker "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" --https "${GOOSE_HTTPS:?private checkout required}" ;;
+            *) exit 1 ;;
+          esac

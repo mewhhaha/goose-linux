@@ -43,7 +43,7 @@ def imports(module, missing):
         raise ValueError(("missing imports", expected))
 
 
-def check(checkout, strict, codecs):
+def check(checkout, strict, codecs, https):
     missing = MISSING if codecs is None else {k: v for k,v in MISSING.items() if not k.startswith("dd_encoder_")}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -54,6 +54,12 @@ def check(checkout, strict, codecs):
         if codecs is not None:
             import codec_registration
             codec_registration.install(work, codecs, tree)
+        if https is not None:
+            import http_registration
+            http_registration.install(work, https, tree)
+            missing = {k: v for k,v in missing.items() if not k.startswith("http_")}
+            if len(missing) != 5 or not all(k.startswith("evp_") for k in missing):
+                raise ValueError("review WebCrypto inventory")
         trace = work/"compile.trace"
         start = time.monotonic()
         p = subprocess.run(["strace", "-qq", "-f", "-e", "trace=execve,execveat,open,openat,openat2",
@@ -85,9 +91,14 @@ if __name__ == "__main__":
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--check-blocker", action="store_true")
     parser.add_argument("codecs", type=Path, nargs="?")
+    parser.add_argument("--https", type=Path)
     args = parser.parse_args()
+    if args.https is not None and args.codecs is None:
+        parser.error("required: codecs checkout")
     if args.codecs is None and not args.check_blocker:
         parser.error("required: codecs checkout")
     if args.codecs is None:
         print("::notice::L51 encoder registration NOT RUN. Guest-only negative control.")
-    check(args.checkout, not args.check_blocker, args.codecs)
+    if args.https is None:
+        print("::notice::Managed HTTP registration NOT RUN. Use --https for the composed gate.")
+    check(args.checkout, not args.check_blocker, args.codecs, args.https)

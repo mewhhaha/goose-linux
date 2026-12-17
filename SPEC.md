@@ -1633,3 +1633,31 @@ This proves callback cancellation before SQL commit in the registered
 probe. The harness supplies dispatch and the deadline. Full DD socket
 disconnect, committed writes and lost post-sync acknowledgements still
 need scheduler and SQLite integration. Keep the 11-import gate closed.
+
+## L54 — compose the managed HTTPS and lazy SQLite providers
+
+Use Linux x86-64 and the L51 environment in both direct profiles.
+Provide read-only Git checkouts containing goose-sqlite
+be91cf3024bd939b2ec0f6875dba04e0908603d7, the L51 encoder pin and
+goose-https f9ab9f535a07d5db67a6a62ceaa2c7eb476a925d. The latter
+stages D28's pinned Goose dependencies with git and patch. CI requires
+GOOSE_REQUIRE_DD_HTTPS=1 with GOOSE_SQLITE, GOOSE_CODECS and GOOSE_HTTPS
+to exercise the paired negative test. No credentials are installed.
+
+```sh
+python3 integration/full_dd_native.py --check-blocker ../goose-sqlite ../goose-codecs --https ../goose-https
+python3 integration/full_dd_native.py ../goose-sqlite ../goose-codecs --https ../goose-https
+```
+
+The first command requires exactly five unresolved WebCrypto functions,
+no server ELF, audited compiler trace and the executable registered
+L53 probe. The strict command still exits 1. Omitting HTTPS retains the
+11-import control. D28's managed transport is unarmed in this server.
+No general network access, trust anchor or permissive fallback is added.
+
+The SQLite pin supersedes L52's local registry rewrite. Allocate each set
+of connection, write and projection slots on demand in SQLite itself.
+Both profiles passed L36 and L40 including independent stock restart,
+and the combined link diagnostic with 32 replies, KV batching, Memory
+cancellation and incremental gzip. See HOST_ABI.md for the remaining
+provider boundary.

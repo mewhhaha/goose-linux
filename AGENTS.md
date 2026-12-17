@@ -70,3 +70,8 @@ HTTPS D27 for managed transport. Keep WebCrypto independently gated.
 Carry L53's cancellation-before-commit test into real scheduler work.
 Distinguish a safely retired lease from an uncertain durable commit.
 Require independent reopen evidence before resolving the latter.
+
+Use the L54 lazy SQLite registry directly. Exercise concurrent shard
+cancellation over real sockets and reconcile uncertain writes in a
+fresh generation. Retire the whole process on failed queue ownership.
+Keep the D28 HTTP selector opt-in and the five WebCrypto gates independent.

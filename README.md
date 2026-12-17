@@ -224,3 +224,7 @@ tests read-only batched KV dispatch and Memory lease cancellation
 inside a separate storage process with the same command.
 [L53](SPEC.md#l53--interrupt-a-compiled-dd-memory-callback) drives the
 same storage owner from a compiled atomic callback and a second reader.
+
+[Linux L54](SPEC.md#l54--compose-the-managed-https-and-lazy-sqlite-providers)
+adds `--https ../goose-https` to the strict DD command. Five WebCrypto
+imports remain unresolved in that configuration.

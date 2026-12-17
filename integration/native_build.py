@@ -134,8 +134,6 @@ def compile_host(work, restart, bridge=False, event=False, *, server=None, lower
         request = block((server/"dd_worker.goose").read_text(),"fn scriptw_request(","// --- Invoke a worker\x27s fetch")
         storage = (server/"dd_storage.goose").read_text()
         from event_loop import replace
-        import registry
-        registry.install(tree/"src/sqlite")
         worker = block(storage,"thread_fn sql_worker()", "var db_threads:")
         execute = block(worker,"        var rows: u8[>..] = [];", "        let token = if ok")
         storage_service = (ROOT/"integration/shard_owner.goose").read_text()
