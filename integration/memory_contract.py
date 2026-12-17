@@ -181,6 +181,53 @@ def json_edges(stock, exe):
                     print("JSON text and errors","stock" if reference else "direct",status,flush=True)
 
 
+
+def snapshot_fallback(stock,exe):
+    # A guest can observe the exact JSON text. A getter must run once
+    # per original parse access. Do not speculatively invoke it.
+    source = r'''export default {async fetch(req,env) {
+ const read = () => env.M.get("73").read(tx=>tx.get("k1000"));
+ const original = JSON.parse;
+ let gets=0;
+ const seen=[];
+ function observe(s,...args) {
+    if(typeof s==='string' && s.startsWith('{"version":"')) seen.push(s);
+    return original(s,...args);
+ }
+ const first = await read();
+ JSON.parse = observe;
+ const second = await read();
+ Object.defineProperty(JSON,"parse",{configurable:true,get(){gets++;return observe;}});
+ const third = await read();
+ Object.defineProperty(JSON,"parse",{configurable:true,writable:true,value:original});
+ const fourth = await read();
+ return Response.json([first,second,third,fourth,gets,seen]);
+}};'''
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        spec = dict(io.command("default"),source=source)
+        io.prepare(root,stock,"default",10,deployment=spec)
+        with closing(sqlite3.connect(root/"data/state/shard-12.db")) as db,db:
+            assert db.execute("UPDATE memory_meta SET max_version=9007199254740993").rowcount==1
+        expected = None
+        for reference,binary in ((True,stock),(False,exe)):
+            with tempfile.TemporaryDirectory() as tmpcopy:
+                copy = Path(tmpcopy)/"data"
+                shutil.copytree(root/"data",copy)
+                with io.serve(binary,copy,reference,None) as port:
+                    for _ in range(3):
+                        status,body = io.call(port,"read")
+                        assert status==200,(status,body[:120])
+                        result = json.loads(body)
+                        assert result[:4]==[io.value(1000).decode()]*4 and result[4]>=1,result[:5]
+                        a,b = result[5]
+                        assert a==b and json.loads(a)["version"]=="9007199254740993"
+                        if expected is None:
+                            expected = body
+                        assert body==expected
+                    print("JSON override and getter","stock" if reference else "direct",status,result[4],flush=True)
+
+
 if __name__=="__main__":
     if not __debug__ or sqlite3.sqlite_version!="3.46.1":
         raise SystemExit("requires assertions and SQLite 3.46.1")
@@ -199,3 +246,4 @@ if __name__=="__main__":
     verify(stock,indexed)
     snapshot_limits(stock,indexed)
     json_edges(stock,indexed)
+    snapshot_fallback(stock,indexed)

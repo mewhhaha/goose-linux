@@ -3290,3 +3290,111 @@ framing. Do not combine those timings with L86 or promote a provider
 from this benchmark. DD owns adoption and VM validation. The next
 useful comparison needs the guest and the provider together with
 unchanged wire bytes and a control for each component.
+
+## L87 — Direct snapshot rows in a disposable DD VM
+
+This opt-in experiment changes the private representation of a completed
+op 5 result. The ordinary launcher, DD source repository, SQLite provider
+and public API stay unchanged. Compare against L86 at 4d9d376 and the
+same L83 stock executable. The worker now asks for rows only when the
+global JSON and JSON.parse still have the original own data descriptors'
+values. The check uses captured intrinsics before a synchronous bridge call.
+A replacement, accessor or nonstandard row shape gets DD's text path.
+No user getter runs speculatively. A null result still signals failure.
+
+The owner checks the SQL result before selecting rows. A zero byte marks
+the private packet, followed by DD's little-endian SQL result with one
+revision row, then three length-delimited strings per entry. The receiver
+revalidates the whole frame before building a plain object, array, row
+objects and strings with DD's VM operations. The 64-bit revision remains
+decimal text. DD still constructs the Map and decodes structured values.
+The validator checks framing, tags, nonnegative revision, lengths, count
+and trailing data. The existing UTF-8 conversion handles non-ASCII text.
+No VM string borrows a packet or SQL buffer. This still copies the raw
+result into a reply, then into fragments and the assembled packet. The
+existing origin, instance, slot, serial, completeness and byte bounds
+apply before decoding. No SQLite mark crosses the RPC.
+
+### L87 reproduction
+
+Use the L86 source and oracle prerequisites. Keep the experimental
+SQLite provider at 0b59d9ec11bb390b5074ac09f254c8b7a99b222d, separate
+from newer SQLite work. Use the same AMD EPYC 9V74 environment as L83.
+Repeat per profile with GOOSE_OPT set to -O0 and -O2. Use a fresh out
+directory. The example assumes the L86 deps array and STOCK_DD.
+
+```bash
+export GOOSEW_DAEMON=0
+out=$(mktemp -d)
+bench=integration/bench_reads.py
+for v in direct-keys direct-rows direct-keys-cost direct-rows-cost; do
+  python3 "$bench" build "$v" "${deps[@]}" "$out/$v" --batched-sqlite || exit 1
+done
+python3 -B integration/test_rows.py
+git -C ../goose-sqlite show 80d881be842827508e49fe9587f4e00c6d9c0988:scripts/reference.sh >"$out/reference.sh"
+source "$out/reference.sh"
+py=(/usr/bin/python3 -B)
+"${py[@]}" integration/memory_contract.py "$STOCK_DD" "$out/direct-rows"
+arms=("$STOCK_DD" "$out/direct-keys" "$out/direct-rows")
+for cpus in 2,3 4; do
+  run=(taskset -c "$cpus" "${py[@]}" "$bench" run "${arms[@]}")
+  "${run[@]}" --nearby
+  "${run[@]}" --frames 33
+  "${run[@]}" --frames 1
+  taskset -c "$cpus" "${py[@]}" integration/snapshot_cost.py "${arms[@]}"
+done
+"${py[@]}" integration/snapshot_cost.py "$STOCK_DD" "$out/direct-keys-cost" "$out/direct-rows-cost" --vm
+```
+
+[Requests and I/O](L87.tsv) use the ordinary default-JS fixture from
+read_cost.py. Each server runs three rotations of 31 warm alternating
+reads after two warmups. A and B use CPUs 2,3 and C and D use CPU 4.
+A and C also run 10, 257 and 997 fields. B and D include point and list.
+Single and control are the corresponding one-frame checks. Concurrent
+builds and benchmark activity shared this machine, including CPU
+contention in the paired runs. These are local observations. Inspect
+all arms within the same series. Trace-only reads matched L86 exactly.
+The rows below are **L87 / L86 / stock DD**, 33 frames, 1,000 fields.
+
+| Build | Run | p50 ms | p95 ms | Requests/s |
+|---|---|---:|---:|---:|
+| `-O0` | A | 11.659 / 15.757 / 5.662 | 15.782 / 25.198 / 8.353 | 86.8 / 56.34 / 171.2 |
+| `-O0` | B | 8.398 / 14.027 / 6.082 | 13.376 / 25.609 / 8.579 | 110.92 / 58.57 / 173.26 |
+| `-O0` | C | 8.873 / 13.106 / 4.483 | 15.34 / 22.759 / 9.328 | 100.53 / 73.58 / 201.76 |
+| `-O0` | D | 8.669 / 12.406 / 6.292 | 14.427 / 21.926 / 9.092 | 97.82 / 77.18 / 161.34 |
+| `-O2` | A | 10.98 / 14.843 / 7.038 | 14.394 / 21.714 / 8.997 | 94.74 / 62.44 / 135.62 |
+| `-O2` | B | 8.942 / 14.307 / 6.769 | 19.986 / 20.412 / 8.953 | 96.72 / 69.57 / 152.46 |
+| `-O2` | C | 10.841 / 13.393 / 6.141 | 13.879 / 23.438 / 8.845 | 96.42 / 66.98 / 164.17 |
+| `-O2` | D | 6.523 / 12.109 / 3.919 | 11.301 / 21.324 / 5.315 | 140.94 / 66.55 / 245.49 |
+
+[Separate resource samples](L87-cost.tsv) report server process CPU
+deltas for each 31-response interval and summed lifetime VmHWM at
+its end. All process IDs in DD's session must remain stable at the
+sampling boundaries. Stock has one multithreaded process, staged DD
+has 14 processes. Shared pages count multiple times and peaks need
+not coincide. This upper bound cannot measure unique physical memory.
+ELF lengths are bytes. Every successful snapshot returned the same
+151 response bytes. No tracing or VM counters ran in the timing arms.
+
+[Separate VM counters](L87-spans.tsv) are net changes in array lengths
+across a complete decode, including the initial text conversion in L86.
+They include reuse and are not allocator call counts. On the first
+1,000-field request in both profiles, SQL returned 196,019 bytes and
+3,003 cell references. L86 formatted 212,025 JSON bytes and copied
+the result into a second reply buffer. L87 appended 196,020 bytes
+directly to the reply. Both sent four fragments. VM units fell from
+391,020 to 178,995, a reduction of 424,050 logical bytes, and string
+slots fell from 2,002 to 2,001. Both built 1,002 object slots and 3,002
+property slots. Later turns reuse slots. No instrumentation was added
+to stock.
+
+The 56 direct framing probes include every truncation of a sample row.
+The real guest checks include a guest-installed parser and getter,
+an exact 9007199254740993 revision, Unicode and controls, ordinary
+JSON error cases, compact and split trees, and 470,000 versus 540,000
+projected bytes. The last still exceeds the provider limit and returns
+500 on the staged server. The smaller 10-field fast C case regressed
+from 1.030 to 1.133 ms p50. Release A p95 at 10 fields rose from
+1.737 to 2.750 ms. Keep this isolated pending DD review of the private
+protocol, malformed-text behavior, heap accounting and wider guest
+semantics. No new lifecycle qualification or production claim.

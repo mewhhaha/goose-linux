@@ -14,6 +14,31 @@ before considering production use.
 
 ## Benchmarks against stock DD
 
+### L87 · Building VM objects from snapshot rows
+
+A **disposable DD experiment** reduced CPU per 1,000-field JS read by
+31% in release and 20% in fast on two logical CPUs. DD passed validated
+rows to the VM and skipped an intermediate JSON string. With 33 retained
+WAL frames, p95 improved over L86 in all eight comparisons. Stock DD
+still had lower p95 in every comparison. Small snapshots sometimes
+regressed. The ordinary launcher is unchanged.
+
+![CPU milliseconds per 1,000-field JS snapshot, staged rows / L86 / stock DD. -O0 · pair 9.628 / 11.991 / 5.165. -O0 · single 9.413 / 16.62 / 6.073. -O2 · pair 8.467 / 12.234 / 8.375. -O2 · single 7.4 / 12.124 / 4.957.](docs/benchmarks/js-rows.svg)
+
+Each cell lists **rows / L86 / stock DD**. These are composed server
+measurements. CPU covers 93 warm responses on CPUs 2 and 3. Peak is the
+highest sum of per-process RSS high-water marks, counting shared pages
+multiple times. Each HTTP body was 151 bytes.
+
+| Build | Total CPU (ms) | Peak sum (KiB) | ELF (bytes) |
+|---|---:|---:|---:|
+| Fast | 895.36 / 1115.18 / 480.33 | 109528 / 124328 / 36956 | 35012409 / 35003641 / 22797976 |
+| Release | 787.47 / 1137.76 / 778.87 | 109680 / 124176 / 37124 | 79978585 / 79953353 / 22797976 |
+
+See [reproduction and latency](SPEC.md#l87-reproduction), [request and I/O data](L87.tsv),
+[CPU and memory](L87-cost.tsv) and [VM storage counters](L87-spans.tsv).
+This used the same experimental SQLite pin as L86 on a shared machine.
+
 ### L86 · Repeated property names
 
 The staged JS guest reused **2,997 of 3,002 property names** while

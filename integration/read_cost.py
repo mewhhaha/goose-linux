@@ -160,7 +160,7 @@ def install_scope(src):
 
 
 @contextmanager
-def serve(binary,root,reference,trace,scoped=False,events=None):
+def serve(binary,root,reference,trace,scoped=False,events=None,leaders=None):
     public,private = free_port(),free_port()
     while public == private:
         private = free_port()
@@ -187,6 +187,8 @@ def serve(binary,root,reference,trace,scoped=False,events=None):
                 except ConnectionRefusedError:
                     assert time.monotonic() < end
                     time.sleep(.01)
+            if leaders is not None:
+                leaders.append(proc.pid)
             yield public
             pid = proc.pid
             if trace:
@@ -211,7 +213,7 @@ def offsets(folder):
     return marks
 
 
-def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=None,durations=None,wal_maps=None):
+def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=None,durations=None,wal_maps=None,meter=None):
     with tempfile.TemporaryDirectory() as tmp:
         if trace:
             trace = Path(tmp)/"trace"
@@ -223,7 +225,8 @@ def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=
         with ExitStack() as servers, ExitStack() as stack:
             for file in files:
                 stack.enter_context(pinned(data/"state"/file,frames))
-            port = servers.enter_context(serve(exe,data,reference,trace,scoped,events))
+            leaders = []
+            port = servers.enter_context(serve(exe,data,reference,trace,scoped,events,leaders))
             if trace:
                 start_io = offsets(trace)
             start = time.perf_counter_ns()
@@ -235,6 +238,8 @@ def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=
             if trace:
                 before = offsets(trace)
             samples = []
+            if meter:
+                meter(leaders[0])
             for i in range(n):
                 key = 999 if i%2 else 1000
                 start = time.perf_counter_ns()
@@ -256,6 +261,8 @@ def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=
                 if i == 0:
                     first = status
                 assert first == status
+            if meter:
+                meter(leaders[0])
             if trace:
                 if wal_maps is not None:
                     for log,end in offsets(trace).items():
