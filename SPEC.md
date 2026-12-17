@@ -3398,3 +3398,50 @@ from 1.030 to 1.133 ms p50. Release A p95 at 10 fields rose from
 1.737 to 2.750 ms. Keep this isolated pending DD review of the private
 protocol, malformed-text behavior, heap accounting and wider guest
 semantics. No new lifecycle qualification or production claim.
+
+## Current DD Scriptw artifact host
+
+The [artifact fixture](integration/test_artifact_guest.py) accepts a trusted,
+prepared DD source tree and its matching wtime checkout. It reuses the
+existing Linux runner, event linker, import guard and executor-local registry.
+The artifact selector targets DD fdc3b5d, Scriptw cedfd15, wtime 906075a,
+goosew v2026.6-2 and the Linux x64 wtime-aot v0.16.0 bootstrap.
+The original pinned DD selectors retain their four-argument open function.
+
+### Required evidence
+
+- The compiler emits Wasm and a native module image in memory before fork.
+  The image must pass DD's checksum using DD's Goose SHA-256. A flipped
+  checksum must fail. The checksum cannot authenticate an external image.
+  Only the embedded fixture source is accepted.
+- Only a live template ID may export immutable bytes. Reject a closed ID,
+  an instance, an empty destination or a request to load an image while
+  cloning a template. Executors resolve keys in their inherited registry.
+  Templates stay alive until all executors have joined.
+- Trace each cold build with the native compiler audit and inspect ELF
+  program headers for a static x86-64 executable. Check a GET, a POST
+  with an embedded NUL, fresh globals on each request, eviction on an
+  unbound fetch, a successful subsequent request and exit after SIGTERM.
+
+Prepare DD's pinned sources with its build script, or supply matching
+prepared trees directly. The four arguments are the prepared DD directory,
+wtime source root, goosew executable and wtime-aot bootstrap executable.
+
+```sh
+for opt in -O0 -O2; do
+  GOOSE_OPT=$opt python3 -B integration/test_artifact_guest.py \
+    "$DD_SOURCE" "$WTIME_SOURCE" "$GOOSEW" "$WTIME_AOT"
+done
+```
+
+Both profiles passed on Linux x86-64. The fast build produced 8,604,885
+Wasm bytes and 19,454,781 ELF bytes. The release build produced 23,435,066
+Wasm bytes and 56,367,261 ELF bytes. The traced tools were Python, goosew,
+wtime-aot and the temporary Goose linker.
+
+This loopback test uses DD's HTTP framing, Scriptw compiler, artifact
+installation and fetch queues with a small single-request-at-a-time listener.
+It grants no storage, outbound HTTP or streaming access. The supervisor
+compiles once at startup. The next integration step is a disposable compiler
+process with bounded transfer and generation replacement. There is no
+persistent cache, dynamic deployment or recovery from a dead queue owner.

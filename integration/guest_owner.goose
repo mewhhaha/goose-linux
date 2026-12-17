@@ -25,6 +25,10 @@ fn guest_index(id: i64) -> i64 {
 }
 
 fn dd_guest_open(peer: i64, tag: u64, wasm: const u8[:], core: i64) -> i64 {
+    return open_guest(peer,tag,wasm,core,guest::OPEN);
+}
+
+fn open_guest(peer: i64, tag: u64, wasm: const u8[:], core: i64, op: i64) -> i64 {
     if core < 0 || core >= 8 || serial_guest == 9223372036854775807 { return 0; }
     var parent: u64 = 0;
     var src: u64 = 0;
@@ -38,7 +42,7 @@ fn dd_guest_open(peer: i64, tag: u64, wasm: const u8[:], core: i64) -> i64 {
     }
     for i in guests.len {
         if guests[i].id != 0 { continue; }
-        let h = wcapi::dd_dispatch(parent,guest::OPEN,tag,0,src,wasm.len as u64);
+        let h = wcapi::dd_dispatch(parent,op,tag,0,src,wasm.len as u64);
         if h <= 0 { return 0; }
         serial_guest++;
         guests[i] = GuestSlot { id: serial_guest, ptr: h as u64, tag: tag, template: peer == 0, .. };

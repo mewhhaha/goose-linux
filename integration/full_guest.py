@@ -10,7 +10,7 @@ import native_build
 import native_event
 
 
-def bind(host):
+def bind(host, *, artifacts=False):
     # The bundled DD interpreter uses a different Store revision. This
     # selector requires native instances, including synchronous validation.
     host = cut(host, "            wrt::store_init(s,eng);", "        let empty: wtype::Value",
@@ -35,28 +35,11 @@ def bind(host):
     host = replace(host, "    if task.key == SCRIPTW_EVICT {\n",
                    "    assert(task.token.observer == -1 && task.token.version == -1);\n    if task.key == SCRIPTW_EVICT {\n")
     owner = (ROOT/"integration/guest_owner.goose").read_text()
-    declarations = block(host, "extern fn dd_guest_interrupt", "root struct ScriptIO")
-    signatures = re.findall(r"extern (fn dd_guest_\w+\(.*?\)(?: -> i64)?) =", declarations)
-    if len(signatures) != 7 or any(s not in owner for s in signatures):
-        raise ValueError("unexpected DD guest ABI")
-    host = replace(host, declarations, owner+"\n")
-    # Each generation must finish compiling before dispatching public
-    # requests. Reject a mutable late load before changing any templates.
-    host = replace(host, "    if bytes.len > SCRIPT_CODE_LIMIT", """    for pid in core_threads {
-        if pid >= 0 { err.append("new module requires a new generation"); return false; }
-    }
-    if bytes.len > SCRIPT_CODE_LIMIT""")
-    mode = block(host, "    var mode: u8[>..] = [];", "    var native: i64 = 0;")
-    if host.count(mode) != 2:
-        raise ValueError("review native mode")
-    host = host.replace(mode, "")
-    host = cut(host, "                let e = if native == 0 && mode", "                finish_turn(lane,io,out,e);",
-               "                let e = script_execute(eng,module,lane,task.data[..],io,out,store,image,budget,task.warm,task);\n")
-    host = replace(host, '    if mode[..] != "0" && !eng.modules[0].has_start &&',
-                   '    if eng.modules[0].imports_len == 4 && !eng.modules[0].has_start &&')
-    host = replace(host, "    script_cache.tick += 1;\n    script_cache.modules.push", """    if native <= 0 { err.append("native Scriptw module unavailable"); return false; }
-    script_cache.tick += 1;
-    script_cache.modules.push""")
+    if artifacts:
+        from artifact_guest import bind_artifacts
+        host = bind_artifacts(host, owner)
+    else:
+        host = bind_legacy(host, owner)
     # Retain only the immutable module key in the request. A core can
     # receive several keys, and may evict a lane between requests.
     host = cut(host, "        if entry.native != 0 {", "        return true;\n    }\n    return false;\n}\n\nfn start_turn",
@@ -112,7 +95,33 @@ fn local_guest(key: i64) -> i64 {
 """
 
 
-def install(tree, src):
+def bind_legacy(host, owner):
+    declarations = block(host, "extern fn dd_guest_interrupt", "root struct ScriptIO")
+    signatures = re.findall(r"extern (fn dd_guest_\w+\(.*?\)(?: -> i64)?) =", declarations)
+    if len(signatures) != 7 or any(s not in owner for s in signatures):
+        raise ValueError("unexpected DD guest ABI")
+    host = replace(host, declarations, owner+"\n")
+    # Each generation must finish compiling before dispatching public
+    # requests. Reject a mutable late load before changing any templates.
+    host = replace(host, "    if bytes.len > SCRIPT_CODE_LIMIT", """    for pid in core_threads {
+        if pid >= 0 { err.append("new module requires a new generation"); return false; }
+    }
+    if bytes.len > SCRIPT_CODE_LIMIT""")
+    mode = block(host, "    var mode: u8[>..] = [];", "    var native: i64 = 0;")
+    if host.count(mode) != 2:
+        raise ValueError("review native mode")
+    host = host.replace(mode, "")
+    host = cut(host, "                let e = if native == 0 && mode", "                finish_turn(lane,io,out,e);",
+               "                let e = script_execute(eng,module,lane,task.data[..],io,out,store,image,budget,task.warm,task);\n")
+    host = replace(host, '    if mode[..] != "0" && !eng.modules[0].has_start &&',
+                   '    if eng.modules[0].imports_len == 4 && !eng.modules[0].has_start &&')
+    host = replace(host, "    script_cache.tick += 1;\n    script_cache.modules.push", """    if native <= 0 { err.append("native Scriptw module unavailable"); return false; }
+    script_cache.tick += 1;
+    script_cache.modules.push""")
+    return host
+
+
+def install(tree, src, *, artifacts=False):
     native_event.prepare_driver(tree, src)
     # The optimized host plus codecs exhausts the default 10M checks.
     # Budget one bounded 16M pass in the private host build tool only.
@@ -137,9 +146,19 @@ def install(tree, src):
     if (src/"codecs").is_dir():
         shutil.copytree(src/"codecs",root/"codecs")
     for folder in ("platform", "sqlite", "scriptw", "linux"):
-        shutil.copytree(src/folder,root/folder)
-        for file in (root/folder).rglob("*.goose"):
-            file.write_text(module(file.read_text()))
+        # Current wtime has its own platform directory. Never overwrite or
+        # rewrite any of the embedding library's modules.
+        if not artifacts or folder != "platform":
+            shutil.copytree(src/folder,root/folder)
+            for file in (root/folder).rglob("*.goose"):
+                file.write_text(module(file.read_text()))
+            continue
+        for source in (src/folder).rglob("*.goose"):
+            dest_file = root/source.relative_to(src)
+            if dest_file.exists():
+                raise ValueError(f"duplicate module {dest_file}")
+            dest_file.parent.mkdir(parents=True, exist_ok=True)
+            dest_file.write_text(module(source.read_text()))
     shutil.copyfile(src/"runtime/executor.goose",dest/"executor.goose")
     for file in src.glob("dd_*.js"):
         shutil.copyfile(file,dest/file.name)
@@ -150,7 +169,7 @@ def install(tree, src):
         import live_registered
         live_registered.install_workers(dest,src)
     host = root/"scriptw/host.goose"
-    text = bind(host.read_text())
+    text = bind(host.read_text(), artifacts=artifacts)
     for marker in ("    script_cache.bytes.append(bytes);", "    let _ = script_cache.modules.pop();"):
         text = replace(text,marker,marker+"\n    refresh_templates();")
     host.write_text(text+"""
