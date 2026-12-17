@@ -907,10 +907,3 @@ the real dd_guest_open, dd_guest_reset, dd_guest_step, dd_guest_bytes,
 dd_guest_interrupt and dd_guest_close lifetime contract before enabling
 that path. L29 adds no production imports and does not demonstrate shared
 threads, interruption inside a running native guest or a native DD server.
-EOF
-cat >>README.md <<'DOC'
-
-The [SQL ABI handoff](SQL_ABI.md) covers DD statement and observer
-ownership. Run `python3 integration/test_snapshot.py` to test isolated
-Scriptw resets after growth and `python3 integration/test_native_bridge.py`
-for the separate native suspend/resume conformance probe.

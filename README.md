@@ -175,3 +175,13 @@ restore, public routing and streaming over immutable SQLite backups (L25).
 For a control database produced by stock DD, see the [offline handoff
 test](integration/test_handoff.py) and L26 in SPEC.md. This checks both
 activation and rollback using the stock oracle in a temporary directory.
+
+The [SQL ABI handoff](SQL_ABI.md) covers DD statement and observer
+ownership. Run `python3 integration/test_snapshot.py` to test isolated
+Scriptw resets after growth and `python3 integration/test_native_bridge.py`
+for the separate native suspend/resume conformance probe.
+
+The [restored DD profile](https://github.com/mewhhaha/goose-codecs/blob/ea65e037697773eb1730848e1bfd762e7d336f43/SPEC.md#c33-attributing-restored-dd-response-cost)
+compares the L28 snapshot change on the original DD poll loop, including
+time in guest execution, queues, encoding and poll. It needs read-only
+access to the pinned private sibling checkouts and the stock DD oracle.
