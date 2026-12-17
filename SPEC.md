@@ -2241,3 +2241,29 @@ require disappearance of each dead supervisor and its dispatcher.
 Repeat both L65 grouped cuts by terminating the outer process during
 the commit. Require the same HTTP, gzip, stock and restart observations,
 including zero leaked descendants. Initial -O0 direct run passed.
+
+## L68 — keep serving while private rotation waits
+
+Use the ordinary L64 deployment command. On a verified private deploy
+or rollback during a Scriptw fetch, leave one bounded request in DD's
+existing connection buffer. Retain only the generation-stamped handle
+and a monotonic two-second deadline. Return to the main poll loop. When
+fetches reach zero, find that same generation, reparse, reauthorize,
+retire the old executor and run the real control handler. Refuse a
+competing rotation with 409. Under sustained load return 503 at the
+deadline without changing storage. This supersedes L66's synchronous
+private rotation drain. The publication itself remains synchronous.
+
+Require the same HTTP/1.1 socket to see the old version before and during
+a slow gzip response and the selected version after activation. Require
+a new public connection to finish before the delayed admin reply. Exercise
+both full consumption and reset of the older stream, including six warm
+rollbacks. Independently hold an old client through a competing request
+and timeout. Finish its gzip body and verify the previous complete history
+in stock SQLite. The -O0 paired persistent run passed with stable 26
+descriptor targets and 3272704 anonymous executable bytes.
+
+This does not overlap execution of two mutable DD generations. Under
+continuous traffic rotation can be rejected. Public deploy, arbitrary JS,
+WebSockets, other synchronous admin operations and guaranteed latency
+during compilation and publication are outside this check.

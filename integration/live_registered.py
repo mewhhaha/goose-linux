@@ -2,6 +2,8 @@
 from contextlib import closing, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from test_dd import children
+import http.client
+import json
 import os
 import signal
 import shutil
@@ -163,7 +165,7 @@ def install(src):
     if !initialized {""")
     text = replace(text, "    if !ascii_starts_with(path, \"/v1/invoke/\") { drain_fetches(); }",
                    """    let rotating = m == "POST" && (path == "/v1/deploy" || path == "/v1/admin/rollback");
-    if rotating && g_fetch.active > 0 { write_stdout("draining\\n"); flush_stdout(); }
+    if rotating && defer_rotation(cidx,req) { return; }
     if !ascii_starts_with(path, "/v1/invoke/") { drain_fetches(); }
     if rotating { retire_executors(); }""")
     text = replace(text,'        if s == "--help" || s == "-h" {', """
@@ -174,7 +176,13 @@ def install(src):
         else if s == "--test-group-receipt" { loss_cut = 5; }
         else if s == "--help" || s == "-h" {""")
     text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
-    server.write_text("import sqlite.sql_abi;\n"+text)
+    text = replace(text,"        pump_drain();","        pump_drain();\n        resume_rotation(req);")
+    text = replace(text,"        var wait_ms = fetch_wait_ms(poll_ms);","""        var wait_ms = fetch_wait_ms(poll_ms);
+        if rotation_handle >= 0 {
+            let left = max(0,(rotation_deadline-clock_ns()+999999)/1000000);
+            if wait_ms < 0 || left < wait_ms { wait_ms = left; }
+        }""")
+    server.write_text("import sqlite.sql_abi;\n"+text+Path(__file__).with_name("rotation.goose").read_text())
     scheduler = src/"dd_scheduler.goose"
     scheduler.write_text(scheduler.read_text()+"""
 // The event loop has exclusive admission while handling the control
@@ -233,8 +241,16 @@ def launch(elf, root, cut=0):
             assert ev.read(private,"healthz")==b'{"ok":true}'
             ev.read(private,"metrics",401)
             print("PASS loopback listeners and private authorization",flush=True)
-            def post(path,obj):
-                return api(private,token,path,obj)
+            def post(path,obj,expected=200):
+                if expected == 200:
+                    return api(private,token,path,obj)
+                with closing(http.client.HTTPConnection("127.0.0.1",private,timeout=5)) as conn:
+                    conn.request("POST",path,json.dumps(obj).encode(),
+                                 {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+                    reply = conn.getresponse()
+                    body = reply.read()
+                    assert reply.status == expected,(reply.status,body[:128])
+                    return body
             yield public, post, p
             p.terminate()
             out,err = p.communicate(timeout=10)
@@ -339,7 +355,22 @@ def footprint(proc):
     return handles, code
 
 
+def keepalive(sock):
+    sock.sendall(b"GET /ok HTTP/1.1\r\nHost: w.example.com\r\nConnection: keep-alive\r\n\r\n")
+    with ev.response(sock) as r:
+        assert not r.will_close
+        return r.read()
+
+
 def rotate(port,proc,post,path,command,cancel):
+    with socket.create_connection(("127.0.0.1",port),timeout=3) as peer:
+        old = keepalive(peer)
+        result = rotate_stream(port,proc,post,path,command,cancel,peer,old)
+        assert keepalive(peer) == (b"second" if old == b"first" else b"first")
+    return result
+
+
+def rotate_stream(port,proc,post,path,command,cancel,peer,old):
     before = workers(proc)
     with ThreadPoolExecutor(1) as pool, ev.request(
             port,"mutate",host="w.example.com",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
@@ -350,6 +381,8 @@ def rotate(port,proc,post,path,command,cancel):
         result = pool.submit(post,path,command)
         assert select.select([proc.stdout],[],[],5)[0], "control request failed to enter drain"
         assert proc.stdout.readline() == b"draining\n" and not result.done()
+        assert keepalive(peer) == old
+        assert ev.read(port,"ok",host="w.example.com") == old and not result.done()
         if cancel:
             sock.setsockopt(socket.SOL_SOCKET,socket.SO_LINGER,struct.pack("ii",1,0))
         else:
@@ -602,6 +635,28 @@ def grouped_loss(elf, deployment, cut, *, outer=False):
         print("PASS grouped callback loss, existing gzip client, stock rows and restart",cut,"outer" if outer else "inner",flush=True)
 
 
+def occupied(elf,deployment):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        cmd = deployment("first")
+        with launch(elf,root) as (port,post,proc):
+            active = post("/v1/deploy",cmd)["deployment_id"]
+            path = "/v1/deploy"
+            with ThreadPoolExecutor(1) as pool, ev.request(
+                    port,"bulk",host="w.example.com",encoding="gzip",body=ev.BLOCK,slow=True
+                    ) as client, ev.response(client) as reply:
+                prefix = reply.read(128)
+                pending = pool.submit(post,path,deployment("second"),503)
+                milestone(proc,b"draining")
+                assert b"rotation pending" in post(path,deployment("other"),409)
+                assert ev.read(port,"ok",host="w.example.com") == b"first"
+                assert b"rotation timed out" in pending.result(timeout=4)
+                assert zlib.decompress(prefix+reply.read(),31) == ev.BLOCK*8
+            route(port,"first")
+        stock(root,active,{active:cmd["source"]},worker="w")
+        print("PASS competing rotation rejected, timed-out rotation left history unchanged",flush=True)
+
+
 def run(elf,work):
     source = ev.javascript(work).decode()
     source = replace(source, 'fetch(req) {\n    if (req.url.endsWith("/bulk")) {', """fetch(req,env) {
@@ -623,6 +678,7 @@ def run(elf,work):
                     config=dict(runtime="scriptw",public=True,bindings=[dict(type="memory",binding="M")]),
                     temporary=False)
 
+    occupied(elf,deployment)
     idle_replacement(elf,deployment)
     for cut in (4,5):
         grouped_loss(elf,deployment,cut)

@@ -116,3 +116,7 @@ Maintain L67's evidence-only standby activation and the distinction
 between native clone joins and adopted child cleanup. Keep cold launch
 authority separate from runtime guest handles. Extend replacement capacity
 only via a clean launcher with measured limits and a verified drain path.
+
+Keep L68's keep-alive and busy-rotation cases. Future overlapping
+publication needs immutable generation ownership for code, controller
+state and per-socket callbacks. Never recycle a handle with live jobs.
