@@ -10,11 +10,13 @@ long-term interface, together with the test that permits the next step.
   Restore both interpreted and native DD fetch workers from an offline SQLite backup.
   Run DD executor deadlines in the host and test actual interpreter calls, owned Scriptw queue transfers, deadline interrupts, process-pool recovery and joins.
   Test bounded startup captures independently of steady-state queue limits in the real DD HTTPS transfer pool.
+  Exercise TCP credit, deadlines and generation checks with real Scriptw workers.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep
   wtime's private imports in one boundary per service. Port an additional ABI
   only with an independent runner and consumer parity tests. Leave HTTP policy,
   queue ownership, journal ordering, generations and guest authorization to consumers.
+  Preserve cancellation semantics through future native continuation and shared-thread support.
 
 Choose small tested parts of that design. If a shortcut duplicates work, delays
 the durable path or needs replacement, implement the durable part directly and

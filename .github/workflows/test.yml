@@ -35,4 +35,5 @@ jobs:
       - run: python3 tests/audit.py src/queue_probe.goose
       - run: python3 tests/audit.py src/startup_probe.goose
       - run: python3 integration/test_scheduler.py
+      - run: python3 integration/test_transport.py
       - run: echo '::notice::Private HTTPS worker check requires its own checkout. See L13.'

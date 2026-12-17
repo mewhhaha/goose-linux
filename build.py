@@ -53,7 +53,7 @@ def install_runner_bindings(wtime_root):
     backend = aot / "x64_process.goose"
     text = backend.read_text()
     for marker, addition in [
-        ('name == "wt_ctl" ||', ' name == "gl_ofd" || name == "gl_shared" || name == "gl_region_copy" ||'),
+        ('name == "wt_ctl" ||', ' name == "gl_sndbuf" || name == "gl_ofd" || name == "gl_shared" || name == "gl_region_copy" ||'),
         ('else if name == "sys_fcntl" { process_syscall(a, 72, 3, 0); }',
          '\n    else if name == "sys_ofd_fcntl" { process_syscall(a, 72, 3, 4); }'),
         ('else if name == "sys_fstat" { process_syscall(a, 5, 2, 2); }',
@@ -138,6 +138,7 @@ def install_runner_bindings(wtime_root):
         path.write_text(source)
     with (aot / "support/runner.goose").open("ab") as runner:
         runner.write((ROOT / "support/ofd.goose").read_bytes())
+        runner.write((ROOT / "support/socket.goose").read_bytes())
         runner.write((ROOT / "support/shared.goose").read_bytes())
         runner.write((ROOT / "support/scheduler.goose").read_bytes())
 

@@ -159,3 +159,7 @@ is an opt-in closed-worker integration. Run `python3 integration/test_native_dd.
 with each profile. The private build links DD's guest driver into the
 standalone host. It accepts import-free dd_fetch fixtures only. Do not
 expose its control channel or run untrusted code.
+
+Run [the DD network gate](SPEC.md#l22-bounded-tcp-delivery-from-dd-scriptw-process-workers)
+to test two interpreter workers under TCP backpressure, resets, deadlines
+and generation reuse in a temporary source tree.

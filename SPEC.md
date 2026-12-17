@@ -630,3 +630,54 @@ submission and result rejection, descriptor checks and four joined workers.
 Both profiles passed. The 156171-byte size comes from the consumer's
 pinned diagnostic. Its diagnostic linker is absent from the new gate.
 No DD server deployment or change to a consumer's vendored runner.
+
+### L22. Bounded TCP delivery from DD Scriptw process workers
+
+Run `GOOSEW_DAEMON=0 GOOSE_OPT=-O0 python3 integration/test_transport.py`
+and repeat with `-O2`. CI requires both on x86-64 Linux, with procfs
+and strace. The usual DD pin, direct tool hashes, cold build trace and
+static ELF audit apply. The trusted linker exposes only the SO_SNDBUF
+setter through `linux::send_buffer(fd,size)`. The Linux kernel may
+adjust its actual size. This adapter requests 16384 to exercise a
+stalled writer and never assumes a whole write will succeed.
+
+The opt-in [adapter](integration/transport.goose) uses DD's TCP handles,
+poll snapshot, HTTP parser, Scriptw submit, interpreter thread function,
+permits, result publication, wakeup and shutdown. Start two process
+workers before listening. Require neither worker to hold any socket.
+The host accepts one POST per connection with at most 53248 raw bytes,
+64 headers and a positive multiple of eight body bytes up to 49152.
+A generated public dd_fetch Wasm fixture returns eight copies of the
+request body with the second inverted. Use that exact guest on stock
+DD via its public CompiledWasm interface for the codecs comparison.
+This test adapts the ABI at the Scriptw boundary. It is specific to this
+guest's response header and memory layout.
+
+The owner adds DD's generation-tagged socket handle to each staged
+ScriptResult. A new invocation carries the positive handle in the
+otherwise unused initial task status. A credit has key zero and status
+equal to the handle, negated to cancel. Consume only matching generations.
+Allow one unacknowledged packet per lane, at most 61440 data bytes and
+a 65536-byte packed queue limit. Hold credit across partial socket sends.
+Use the same monotonic deadline for reading, execution and delivery.
+On a reset or timeout, close the socket, retain the lane until the
+terminal reply and fail the test on a missing cancellation acknowledgement
+after three seconds. The fixture buffers one bounded guest result per
+lane. Delivery is incremental. It does not stream guest production.
+
+Require 393216 bytes with split input, a second lane making progress
+during a stalled write, exact resumed bytes, cancellation after both
+TCP reset and stalled delivery timeout, incomplete expired HTTP framing,
+discard of an injected old-generation queue result on actual descriptor
+reuse, subsequent reuse, malformed and oversize rejection and disappearance
+of both joined children. The test harness checks the sender's peak packet
+size and the count of pauses, cancellations and stale results.
+
+**Release gate open.** This disposable two-lane loop omits the production
+server's routing, persistent storage, keep-alive, streams from suspended
+guests, shared-memory threads and native continuations. Next move generation
+checks and cancellation into the full DD connection and completion loop
+once those dependencies can run on direct AOT. Keep HTTP policy in DD.
+The private codecs consumer can archive this pin with read-only Contents
+access and reuse transport.stage and transport_check.lifecycle. Linux CI
+requires no codecs access. Cross-repository results are separate.

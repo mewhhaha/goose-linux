@@ -79,3 +79,7 @@ fn write(fd: i64, data: const u8[:]) -> i64 {
     if !valid_fd(fd) { return BAD_FD; }
     return send(fd, data, "");
 }
+
+// Linux applies its own minimum, maximum and accounting multiplier.
+// Always handle short writes even when a buffer size was requested.
+extern fn send_buffer(fd: i64, size: i64) -> i64 = "gl_sndbuf";
