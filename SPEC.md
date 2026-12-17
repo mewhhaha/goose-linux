@@ -2344,3 +2344,31 @@ Release still requires full SQL and storage-limit coverage, independent
 provider review, actual production policy and capability provisioning,
 and an uninstrumented live scheduler with equivalent recovery and drain
 semantics. The registered executable uses test grants and startup barriers.
+
+## L71 — cold worker transfer
+
+Run `python3 tests/test_linux.py` on x86-64 Linux with either direct
+profile. The standalone check supplies 24 children from one clean
+template. Each receives a private sequenced-packet socket. Require fd
+reuse with no readable stale data despite a deliberately discarded
+second reply, cancellation-independent exit status, no second successful
+join, and a final exchange after the template exits. The kernel trace
+requires 24 SCM_RIGHTS receipts with MSG_CMSG_CLOEXEC.
+
+On a dedicated private fork_worker channel only, supply_worker sends
+one PID and one freshly created endpoint to the template's parent. It
+returns -1 in the template and the peer fd in the supplied process.
+receive_worker consumes that exact message, returning PID and fd or
+negative errno and -1 on a failed socketpair or clone. The template
+closes its copies. CLONE_PARENT makes the loop the wait owner, including
+when the template exits. The new sibling installs parent-death SIGKILL
+and checks its parent before returning. Use the existing clone join
+path exactly once per child. This requires an exclusive single-threaded
+host, no exec, a trusted launcher and an unshared control socket.
+
+The private runner constructs the x86-64 msghdr, iovec and ancillary
+bytes. It exposes no arbitrary message or pointer interface. Missing
+rights, malformed records, ancillary truncation (including receive-side
+fd exhaustion) and loss of the control connection remain fatal. Do not
+expose either endpoint or these imports to untrusted guests. Additional
+ABIs need independently verified syscall, structure and lifecycle tests.

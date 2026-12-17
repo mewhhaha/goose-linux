@@ -130,3 +130,7 @@ Keep L70 on exact archived revisions. Exercise ordinary deployments
 through the providers' admission APIs from the Linux-owned client.
 Retain negative controls for authority and storage separately. On a
 provider update run the paired workflow and record the actual revisions.
+
+Keep L71 transfer private to the trusted host. Preserve the exact-parent
+join test and control socket isolation when evolving the SQL service.
+Require separate evidence for a new kernel ABI or a threaded launcher.

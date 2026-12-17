@@ -53,11 +53,18 @@ def install_runner_bindings(wtime_root):
     backend = aot / "x64_process.goose"
     text = backend.read_text()
     for marker, addition in [
-        ('name == "wt_ctl" ||', ' name == "gl_ignore_pipe" || name == "gl_adopt" || name == "gl_reap_adopted" || name == "gl_sndbuf" || name == "gl_ofd" || name == "gl_shared" || name == "gl_region_copy" ||'),
+        ('name == "wt_ctl" ||', ' name == "gl_ignore_pipe" || name == "gl_adopt" || name == "gl_supply" || name == "gl_receive" || name == "gl_reap_adopted" || name == "gl_sndbuf" || name == "gl_ofd" || name == "gl_shared" || name == "gl_region_copy" ||'),
         ('else if name == "sys_fcntl" { process_syscall(a, 72, 3, 0); }',
          '\n    else if name == "sys_ofd_fcntl" { process_syscall(a, 72, 3, 4); }'),
         ('else if name == "sys_fstat" { process_syscall(a, 5, 2, 2); }',
          """
+    else if name == "gl_frame_address" {
+        x64_mov_rm(a,true,RAX,RSP,8);
+        x64_add_rr(a,true,RAX,R12);
+        host_return(a,1,true);
+    }
+    else if name == "sys_gl_sendmsg" { process_syscall(a,46,3,2); }
+    else if name == "sys_gl_recvmsg" { process_syscall(a,47,3,2); }
     else if name == "sys_gl_pin" { process_syscall(a, 203, 3, 4); }
     else if name == "sys_gl_map" { process_syscall(a, 9, 6, 0); }
     else if name == "gl_runtime" {
@@ -153,6 +160,7 @@ def install_runner_bindings(wtime_root):
         runner.write((ROOT / "support/fma.goose").read_bytes())
         runner.write((ROOT / "support/ofd.goose").read_bytes())
         runner.write((ROOT / "support/socket.goose").read_bytes())
+        runner.write((ROOT / "support/reserve.goose").read_bytes())
         runner.write((ROOT / "support/shared.goose").read_bytes())
         runner.write((ROOT / "support/scheduler.goose").read_bytes())
         runner.write((ROOT / "support/executor.goose").read_bytes())

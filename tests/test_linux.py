@@ -44,6 +44,8 @@ class LinuxHost(unittest.TestCase):
         self.assertRegex(result.stderr, r"accept4\(.*SOCK_CLOEXEC.*SOCK_NONBLOCK.*= [0-9]+")
         self.assertRegex(result.stderr, r"sendto\(.*MSG_NOSIGNAL.*= -1 EAGAIN")
         self.assertRegex(result.stderr, r"poll\(.*POLLOUT.*= 1")
+        self.assertEqual(sum("recvmsg(" in line and "SCM_RIGHTS" in line and "MSG_CMSG_CLOEXEC" in line
+                             for line in result.stderr.splitlines()), 24)
 
     def exchange(self, chunks, reply, status):
         with subprocess.Popen([OUT / "loopback.elf"], stdout=subprocess.PIPE,

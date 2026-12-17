@@ -45,3 +45,16 @@ extern fn shutdown_fd() -> i64 = "wt_shutdown_fd";
 // child yields zero. -ECHILD proves the adopted set is empty.
 extern fn adopt_descendants() -> i64 = "gl_adopt";
 extern fn reap_adopted() -> i64 = "gl_reap_adopted";
+
+// Private SOCK_SEQPACKET from fork_worker only. The clean launcher
+// supplies a sibling to its parent. It returns -1 in the launcher and
+// the new endpoint in the sibling. Only the parent may receive and join.
+// One request and one receive per supply. Never share the control fd.
+extern fn supply_worker(fd: i64) -> i64 = "gl_supply";
+extern fn receive_channel(fd: i64) -> i64 = "gl_receive";
+
+fn receive_worker(fd: i64) -> i64, i64 {
+    let result = receive_channel(fd);
+    if result < 0 { return result,-1; }
+    return result >> 32, result & 0xffffffff;
+}

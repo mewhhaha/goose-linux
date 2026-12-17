@@ -106,5 +106,42 @@ fn main() {
     check(linux::join(done) == 7 << 8, "wait status");
     check(linux::close(completion) == 0, "completion cleanup");
     check(linux::cancel(0) == linux::INVALID && linux::join(-1) == linux::INVALID, "invalid pid");
+    check_supply();
     write_stdout("Linux host checks passed\n");
+}
+
+// The parent reaps the supplied sibling even after the template exits.
+// Leave an unread packet on each previous channel and force fd reuse.
+fn check_supply() {
+    let template,control = linux::fork_worker();
+    check(template >= 0,"template");
+    var buf: u8[2] = [0;2];
+    if template == 0 {
+        for i in 24 {
+            check(linux::read(control,buf) == 1 && buf[0] == 'r',"supply request");
+            let endpoint = linux::supply_worker(control);
+            if endpoint >= 0 {
+                check(linux::read(endpoint,buf) == 1 && buf[0] == i as u8,"fresh channel");
+                check(linux::write(endpoint,buf[..1]) == 1,"echo");
+                check(linux::write(endpoint,"x") == 1,"unread");
+                exit(7);
+            }
+        }
+        exit(0);
+    }
+    var reused = -1;
+    for i in 24 {
+        check(linux::write(control,"r") == 1,"command");
+        let pid,fd = linux::receive_worker(control);
+        check(pid > 0 && pid != template && fd >= 0 && fd != control,"sibling transfer");
+        if i == 0 { reused = fd; }
+        check(fd == reused && linux::wait_one(fd,linux::READ,0) == 0,"isolated fd reuse");
+        if i == 23 { check(linux::join(template) == 0,"launcher exit"); }
+        buf[0] = i as u8;
+        check(linux::write(fd,buf[..1]) == 1,"send");
+        check(linux::join(pid) == 7 << 8 && linux::join(pid) == -10,"one owner");
+        check(linux::read(fd,buf) == 1 && buf[0] == i as u8,"fresh reply");
+        check(linux::close(fd) == 0,"release channel");
+    }
+    check(linux::close(control) == 0,"release control");
 }
