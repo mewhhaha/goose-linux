@@ -163,3 +163,7 @@ expose its control channel or run untrusted code.
 Run [the DD network gate](SPEC.md#l22-bounded-tcp-delivery-from-dd-scriptw-process-workers)
 to test two interpreter workers under TCP backpressure, resets, deadlines
 and generation reuse in a temporary source tree.
+
+Run `python3 integration/test_event.py` for the staged DD public poll loop
+and streaming JS guest (L24). The separate `python3 integration/full_dd.py`
+gate fails while the complete server still needs unsupported imports.

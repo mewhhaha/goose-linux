@@ -11,6 +11,7 @@ long-term interface, together with the test that permits the next step.
   Run DD executor deadlines in the host and test actual interpreter calls, owned Scriptw queue transfers, deadline interrupts, process-pool recovery and joins.
   Test bounded startup captures independently of steady-state queue limits in the real DD HTTPS transfer pool.
   Exercise TCP credit, deadlines and generation checks with real Scriptw workers.
+  Run DD public routing and the poll loop with the real compiler and suspended guest. Test persistent route selection separately.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.
 * **Long term** — own the shared typed descriptor and lifecycle layer. Keep
   wtime's private imports in one boundary per service. Port an additional ABI

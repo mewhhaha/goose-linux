@@ -24,7 +24,7 @@ def static_elf(path):
         raise SystemExit(f"missing LOAD or present INTERP/DYNAMIC segments in {path}")
 
 
-def audit(source, verify=None):
+def audit(source, verify=None, *, large_host=False):
     with tempfile.TemporaryDirectory() as work:
         out = Path(work)
         for archive in (ROOT / "build").glob("*.tar.gz"):
@@ -34,7 +34,7 @@ def audit(source, verify=None):
         start = time.monotonic()
         subprocess.run(["strace", "-f", "-qq", "-s", "1024", "-e",
                         "trace=execve,execveat,open,openat,openat2", "-o", log,
-                        "./build.py", source], cwd=ROOT, env=env, check=True, timeout=240)
+                        "./build.py", *(["--large-host"] if large_host else []), source], cwd=ROOT, env=env, check=True, timeout=240)
         elapsed = time.monotonic() - start
         seen = set()
         for line in log.read_text().splitlines():

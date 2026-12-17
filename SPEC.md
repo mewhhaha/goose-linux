@@ -710,3 +710,37 @@ trusted module above ten million instructions. Limit that decoder to
 sixteen million instructions for this profile only. This change does
 not affect deployed guest configuration, execution fuel, user input
 limits or the standard host profile.
+
+## L24 — DD public event loop and incremental Scriptw guest
+
+Run `python3 integration/test_event.py` in both direct profiles. Trace
+the cold build and check the ELF independently as for L22. L23's pinned
+compiler, prepared JS web bindings and DD's actual e2e /stream and /broken
+branches run inside the test. The host compiles source at startup. The
+public listener, Host lookup, parser, connection slots, deferred admission,
+poll loop, fetch pump, short writes and timers come from DD. Maintain two
+process lanes and one executor permit. The wtime interpreter suspends a
+real guest on operations 0, 6 and 7, releases the permit and reinstalls
+its continuation after the event loop replies. Require the first decoded
+chunk before the 150 ms timer, no stale Content-Length, incomplete framing
+on guest error, a second fetch and health reply during backpressure, TCP
+reset, deadline cancellation and successful reuse. Bound pending wire data
+to 64 KiB per stream. Shutdown requires zero active requests, retained input
+and connections before joining the two workers.
+
+A compiler-produced module is about 2 MiB. Reassemble only the cold
+invocation, before guest execution, using up to 48 ordered 49,152-byte
+pages and one invocation on the lane's existing typed queue. Check total,
+lane, offsets and lengths. The single writer owns an idle lane until
+submission completes. Keep the existing 64 KiB packet limit. Reject large
+request records, results and stream messages instead of expanding queues.
+An oversized buffered response exercises the error path. This protocol
+assumes trusted host producers and a live worker throughout transfer.
+
+The source selector removes private control, storage, WebSockets, memoization,
+native guests and outbound calls. It uses a finite request count, loopback
+only, a small send buffer and one source route. L24 covers identity streams.
+The external codecs gate can supply an encoder at the scheduler boundary.
+This is a selected server path with real interpreter continuations. Process
+queues still lack native shared-thread semantics, DD native guest interruption
+and the complete L23 link. No production or general server claim.

@@ -1,8 +1,9 @@
 """Select DD's interpreted Scriptw path in a disposable pinned source tree."""
 import runpy
+from pathlib import Path
 
 
-def interpreted(src):
+def interpreted(src, *, streams=False):
     host = (src / "scriptw/host.goose").read_text()
     storage = (src / "scriptw/storage.goose").read_text()
 
@@ -19,7 +20,7 @@ def interpreted(src):
         host = host.replace(old, new)
 
     # Keep the exact records, interpreter calls, worker, module cache and
-    # submit/shutdown path. No native, SQL or suspended request can succeed.
+    # submit/shutdown path. The streaming build also retains timer and stream suspension.
     cut("// Native lanes", "import std;")
     cut("import scriptw.storage;", "import binary;")
     cut("import dd_crypto;", "import os;")
@@ -33,11 +34,33 @@ def interpreted(src):
         "    return wrt::mem_write_slice(s,0,pos,src);\n}\n\n")
     cut("// A native yield", "fn script_call")
     cut("    if io.native != 0 {\n        let op", "    let ex, found")
-    cut("fn script_resume", "// Modes 0/1")
+    if streams:
+        cut("    if op == 5 {", "        var buf: u8[>..] = [];", """
+    if op != 0 && op != SCRIPTW_STREAM_START && op != SCRIPTW_STREAM_CHUNK {
+        return wrt::host_error("unsupported operation");
+    }
+    {
+""")
+        cut("        let memory = op == 4", "            if lane != SYNC_LANE { executor::release(); }",
+            '        if buf.len > 49152 { return wrt::host_error("stream packet too large"); }\n        {\n')
+        change("script_publish(lane,op,0,0,transfer,buf", "script_publish(lane,op,0,0,StorageToken {},buf")
+        cut("            io.scheduled_read = lane !=", "            io.reply.append(reply.data);")
+        cut("    if io.native != 0 { return script_native_call", "    s.stack.push(wtype::val_i32(status")
+        change("    script_publish(lane,op,io.local_reads", """    if out.len+io.logs.len+io.errors.len > MODULE_PART {
+        script_publish(lane,-1,0,0,StorageToken {},"result packet too large","","");
+        return;
+    }
+    script_publish(lane,op,io.local_reads""")
+        change("fn script_send(", "fn send_packet(")
+        change("fn script_receive(", "fn receive_packet(")
+        host += (Path(__file__).parent / "module_packets.goose").read_text()
+    else:
+        cut("fn script_resume", "// Modes 0/1")
     cut("        if io.native != 0 {\n            s.fuel_remaining", "            wrt::store_init", "        {\n")
     cut("            if io.native != 0 {\n                if dd_guest_step", "if s.mems[0].is_flat0", "            ")
     cut("        if resume {", "            let size: wtype", "        assert(!resume);\n        {\n")
-    cut("        while r.kind == wrt::OutcomeKind.Suspended", "        if r.kind != wrt::OutcomeKind.Returned")
+    if not streams:
+        cut("        while r.kind == wrt::OutcomeKind.Suspended", "        if r.kind != wrt::OutcomeKind.Returned")
     cut("if script_state(eng,s,io,2)", "budget = eng.config.limits.fuel", "if script_state(eng,s,io,2) {\n                    ")
     cut("            } else if io.native != 0", "            } else if s.mems")
     change("if entry.native != 0 { dd_guest_close(entry.native); }", "assert(entry.native == 0);")
