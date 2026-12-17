@@ -11,10 +11,9 @@ import tempfile
 
 from event_loop import HERE, block, cut, replace, stage
 from test_event import audit, dd, full_dd, javascript, read, server, FIRST, TAIL
-from test_restart import PIN
 
 
-def build(src):
+def build(src, *, codecs=None):
     worker = (src / "dd_worker.goose").read_text()
     storage = (src / "dd_storage.goose").read_text()
     wasm = (src / "dd_wasm.goose").read_text()
@@ -41,7 +40,7 @@ def build(src):
     prepare = replace(prepare, "ctrl_load_active_deployments(g_storage, res)", "ctrl_load_active_deployments(res)")
     prepare = cut(prepare, "        let now = now_unix_ms();", "        let source = sql_cell_bytes",
                   "        if temp { rt_record_restore_failure(wname); continue; }\n")
-    entry = stage(src, loader+prepare)
+    entry = stage(src, loader+prepare, codecs=codecs)
     text = cut(entry.read_text(), "fn register(", "fn setting(")
     text = replace(text, "    if op != 0 && op != SCRIPTW_STREAM_START",
                    '    if lane == SYNC_LANE { return wrt::host_error("no startup I/O"); }\n'
@@ -116,15 +115,19 @@ def verify(elf, src):
     db.close()
 
 
+def install_sqlite(src, checkout):
+    data = subprocess.check_output(["git", "-C", checkout, "archive", dd.SQLITE_PIN, "sqlite.goose",
+                                    "sqlite/record.goose", "sqlite/create.goose", "scripts/reference.sh"])
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        archive.extractall(src, filter="data")
+
+
 def paired(checkout, script, *extra):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         src = full_dd.sources(work)
         dd.install_tcp(src)
-        data = subprocess.check_output(["git", "-C", checkout, "archive", PIN, "sqlite.goose",
-                                        "sqlite/record.goose", "sqlite/create.goose", "scripts/reference.sh"])
-        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            archive.extractall(src, filter="data")
+        install_sqlite(src, checkout)
 
         def check(elf):
             subprocess.run(["bash", "-ec", 'source scripts/reference.sh && /usr/bin/python3 -B "$@"',

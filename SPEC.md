@@ -822,3 +822,10 @@ A provisioned runner sets GOOSE_REQUIRE_DD_HANDOFF=1 as a repository
 variable with GOOSE_SQLITE and GOOSE_STOCK_DD local paths. That mode
 requires the command to run successfully. No wider repository access
 is needed than L25.
+
+For independent streamed-response tests, reuse test_routes.install_sqlite
+and test_routes.build with L24's optional codec selector. The snapshots
+iterator in test_handoff yields only verified closed images inside the
+stock oracle's temporary scope. Keep the codec implementation and its
+stock decoders outside this repository. The ordinary Linux gate always
+uses identity and only the pinned SQLite checkout.

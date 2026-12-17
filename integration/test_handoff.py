@@ -70,7 +70,7 @@ def stock(exe, root):
                     raise
 
 
-def verify(elf, src, exe):
+def snapshots(src, exe):
     source = javascript(src.parent).decode()
     with tempfile.TemporaryDirectory() as tmp, stock(exe, Path(tmp)) as (public, db, post):
         def deploy(name, value):
@@ -96,13 +96,19 @@ def verify(elf, src, exe):
                     assert backup.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
                     assert backup.execute("SELECT deployment_id FROM active_deployments WHERE worker_name='fixture'").fetchone() == (key,)
                     assert backup.execute("SELECT count(*) FROM deployments WHERE worker_name='fixture'").fetchone() == (2,)
-                before = image.read_bytes()
-                with server(elf, b"", 3, cwd=isolated) as (port, stats):
-                    assert read(port, "ok") == expected
-                    assert read(port, "stream") == FIRST+TAIL
-                    read(port, "ok", 404, host="internal.example.com")
-                assert image.read_bytes() == before and list(Path(isolated).iterdir()) == [image]
-                print("stock backup and direct restart agree", expected)
+                yield image, expected
+
+
+def verify(elf, src, exe):
+    for image, expected in snapshots(src, exe):
+        isolated = image.parent
+        before = image.read_bytes()
+        with server(elf, b"", 3, cwd=isolated) as (port, stats):
+            assert read(port, "ok") == expected
+            assert read(port, "stream") == FIRST+TAIL
+            read(port, "ok", 404, host="internal.example.com")
+        assert image.read_bytes() == before and list(isolated.iterdir()) == [image]
+        print("stock backup and direct restart agree", expected)
 
 
 if __name__ == "__main__":

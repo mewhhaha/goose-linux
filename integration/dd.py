@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build"
 REV = "ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae"
 SHA = "abc1b96ae7ce0fb84e089784c224b0df8a245bd7c0c85ed899104c989a560f67"
+SQLITE_PIN = "dbe93e56f897e47c2c8084ce982a833032fb070b"
 
 
 def unpack_dd(stage):

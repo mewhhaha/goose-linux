@@ -12,15 +12,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dd import OUT, ROOT, prepare
+from dd import OUT, ROOT, SQLITE_PIN, prepare
 from test_dd import controlled, package, public, request_for, ack
 
-PIN = "dbe93e56f897e47c2c8084ce982a833032fb070b"
 BIN = OUT / "dd_restore.elf"
 
 
 def stage(checkout, dest):
-    data = subprocess.check_output(["git", "-C", checkout, "archive", PIN,
+    data = subprocess.check_output(["git", "-C", checkout, "archive", SQLITE_PIN,
                                     "sqlite.goose", "sqlite", "scripts/reference.sh"])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(dest, filter="data")
