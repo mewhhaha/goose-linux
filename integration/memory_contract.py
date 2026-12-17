@@ -118,6 +118,41 @@ def snapshot_limits(stock,exe):
                               "stock" if ref else "direct",status,flush=True)
 
 
+
+def json_edges(stock, exe):
+    # Exercise long RPC text with an initial ASCII run, non-BMP scalars,
+    # escaped controls and quotes. Also check JSON.parse rejects invalid
+    # spans, including a control immediately after an ordinary span.
+    source = r'''export default {async fetch(req,env) {
+ const text=await env.M.get("73").read(tx=>tx.get("k1000"));
+ const v=JSON.parse(JSON.stringify(text));
+ const invalid=['"abc\nxyz"','"abc\\x"','"abc\\u000q"','"abc','"abc\\'];
+ let errors=0;
+ for(const item of invalid) {
+   try { JSON.parse(item); } catch(e) { if(e.name==="SyntaxError") errors++; }
+ }
+ return Response.json([text,v,errors]);
+}};'''
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        spec = dict(io.command("default"),source=source)
+        io.prepare(root,stock,"default",1000,deployment=spec)
+        value = 'a'*256+'é字🪿\n"\t\\\x00'+'z'*128
+        blob = json.dumps({"$dd":1,"o":[],"r":value},ensure_ascii=False,separators=(",",":")).encode()
+        with closing(sqlite3.connect(root/"data/state/shard-12.db")) as db,db:
+            assert db.execute("UPDATE memory_state SET value=? WHERE item_key='k1000'",(blob,)).rowcount==1
+            assert db.execute("PRAGMA integrity_check").fetchall()==[("ok",)]
+        for reference,binary in ((True,stock),(False,exe)):
+            with tempfile.TemporaryDirectory() as tmpcopy:
+                copy = Path(tmpcopy)/"data"
+                shutil.copytree(root/"data",copy)
+                with io.serve(binary,copy,reference,None) as port:
+                    for _ in range(3):
+                        status,body = io.call(port,"read")
+                        assert status==200 and json.loads(body)==[value,value,5],(status,body[-100:])
+                    print("JSON text and errors","stock" if reference else "direct",status,flush=True)
+
+
 if __name__=="__main__":
     if not __debug__ or sqlite3.sqlite_version!="3.46.1":
         raise SystemExit("requires assertions and SQLite 3.46.1")
@@ -135,3 +170,4 @@ if __name__=="__main__":
     stock,indexed=map(Path,sys.argv[1:])
     verify(stock,indexed)
     snapshot_limits(stock,indexed)
+    json_edges(stock,indexed)

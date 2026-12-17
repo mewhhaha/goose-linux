@@ -175,3 +175,9 @@ under continuous new admission and verify timer/stream identity through
 each additional callback source. Long term, expose the same lifetime
 contract to reviewed native continuations. A shared queue with an
 abruptly lost owner remains fail-stop.
+
+Keep L82's production-free four-arm comparison reproducible and time the
+ordinary owner path before changing I/O. Share measured base and WAL reads
+with goose-sqlite. Long term, move verified VM improvements into their
+owning consumer only with separate authorization. Keep leases local to
+synchronous operations and remove staged copies when the owner catches up.

@@ -50,7 +50,7 @@ def imports(module, missing):
 INDEXED = "80d881be842827508e49fe9587f4e00c6d9c0988"
 
 
-def check(args, revision, save=None):
+def check(args, revision, save=None, *, read_build=None):
     checkout, codecs, https = args.checkout, args.codecs, args.https
     sockets, callbacks = args.sockets, args.callbacks
     exercise, persist = args.exercise_js or args.deployment, args.persist
@@ -82,6 +82,12 @@ def check(args, revision, save=None):
                 import read_cost
                 live_registered.install_snapshot(tree)
                 read_cost.install_scope(tree)
+                if read_build is None or read_build.variant in ("candidate","timed"):
+                    import js_strings
+                    js_strings.install(tree)
+                if read_build is not None and read_build.variant in ("timed","timed-before"):
+                    import read_profile
+                    read_profile.install(tree)
             if exercise:
                 http_registration.wire_store(work,tree)
             live_registered.watch_sql(tree)
@@ -114,6 +120,16 @@ def check(args, revision, save=None):
                                        timeout=15,check=True)
             assert not help_text.stderr and help_text.stdout.startswith(b"Usage: dd_server "),help_text
             print("PASS full static DD ELF --help, empty environment", flush=True)
+            if read_build is not None:
+                # The isolated performance selector has no release status.
+                # Never reach it from the normal conformance CLI or CI.
+                assert persist and args.deployment and revision == INDEXED and save is None
+                with server.open("rb") as src, read_build.output.open("xb") as out:
+                    shutil.copyfileobj(src,out)
+                read_build.output.chmod(0o700)
+                print("PERFORMANCE ONLY", read_build.variant, fingerprint,
+                      "signed deployment and conformance NOT RUN")
+                return
             if persist:
                 subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
                                 "gate", dd.ROOT/"integration/live_registered.py",server],

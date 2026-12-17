@@ -160,7 +160,7 @@ def install_scope(src):
 
 
 @contextmanager
-def serve(binary,root,reference,trace,scoped=False):
+def serve(binary,root,reference,trace,scoped=False,events=None):
     public,private = free_port(),free_port()
     while public == private:
         private = free_port()
@@ -195,6 +195,8 @@ def serve(binary,root,reference,trace,scoped=False):
                 assert Path("/proc",child,"exe").samefile(binary) and os.getpgid(pid)==proc.pid
             os.kill(pid,signal.SIGTERM)
             out,err = proc.communicate(timeout=15)
+            if events is not None:
+                events.extend(out.splitlines())
             assert proc.returncode == 0,(proc.returncode,out[:100],err[:160])
         finally:
             count = live.ev.drain_group(proc)
@@ -209,7 +211,7 @@ def offsets(folder):
     return marks
 
 
-def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False):
+def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False,*,events=None,durations=None):
     with tempfile.TemporaryDirectory() as tmp:
         if trace:
             trace = Path(tmp)/"trace"
@@ -221,7 +223,7 @@ def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False):
         with ExitStack() as servers, ExitStack() as stack:
             for file in files:
                 stack.enter_context(pinned(data/"state"/file,frames))
-            port = servers.enter_context(serve(exe,data,reference,trace,scoped))
+            port = servers.enter_context(serve(exe,data,reference,trace,scoped,events))
             if trace:
                 start_io = offsets(trace)
             start = time.perf_counter_ns()
@@ -256,6 +258,8 @@ def run(root,exe,reference,mode,size,files,frames,trace,n,scoped=False):
                 assert first == status
             if trace:
                 return status,io_counts(trace,before),cold_counts
+    if durations is not None:
+        durations.extend(samples)
     samples.sort()
     return status,[round(samples[ceil(p*n)-1],3) for p in (.5,.95)],cold_ms
 

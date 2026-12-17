@@ -2776,3 +2776,75 @@ restart, SQL and codec checks must pass on the same executable.
   Worker replacement requires an idle point. Abrupt loss of a shared
   queue owner still fences the scheduler. Production admission and
   native thread/continuation parity remain open.
+
+## L82 — Staged JS response text and read attribution
+
+The [ordinary persistent fixture](integration/full_dd_native.py) applies
+[the text optimization](integration/js_strings.py) to the disposable
+DD VM at `ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae` with the L80
+indexed provider. Never cache values, extend a SQLite read mark or keep
+a borrowed packet past the RPC. For owned string replies at least 256
+bytes long, reserve space once and widen the leading ASCII bytes. DD's
+UTF-8 decoder consumes the entire remaining suffix. Append ordinary
+UTF-16 JSON spans in bulk, stopping before a control, quote or escape.
+Keep the wire-text representation, errors, escapes, interning and GC
+ownership on DD's existing paths. This changes neither consumer sources
+in place nor scheduler behavior.
+
+[The Memory contract](integration/memory_contract.py) compares stock
+and direct callback results on 1,000-field databases, long escaped
+values and the 524,288-byte projection cap. The 540,000-byte projection
+still fails with HTTP 500 where stock succeeds. Check repeated round
+trips of Unicode, non-BMP text, controls and quotes. Compare SyntaxError
+for five malformed inputs, including a raw newline and a trailing escape.
+
+### Matched read reproduction
+
+Use [the L78 stock build](L78.md#what-ran) and private histories for
+SQLite `80d881be842827508e49fe9587f4e00c6d9c0988`, codecs
+`eda743b860182a4c4433940cc51680aa1b00bca0` and HTTPS
+`5e8e85621f8328757f691698e4cc4079d33e3c1e`. Use absolute stock and
+output paths. With goosew and wtime-aot installed as in the direct
+workflow, repeat with -O2 and CPUs 2,3. The extra L80 executable is
+optional. Supplying it reproduces the four-arm rotation. See L80 local
+verification for its hashes. Without that arm the three-way comparison
+uses 93 warm samples per arm.
+
+```bash
+export GOOSEW_DAEMON=0 GOOSE_OPT=-O0
+bench=integration/bench_reads.py
+out=$(mktemp -d)
+for variant in before candidate timed-before timed; do
+  python3 "$bench" build "$variant" ../goose-sqlite ../goose-codecs ../goose-https \
+    "$out/$variant" || exit 1
+done
+git -C ../goose-sqlite show 80d881be842827508e49fe9587f4e00c6d9c0988:scripts/reference.sh >"$out/reference.sh"
+source "$out/reference.sh"
+taskset -c 0,1 /usr/bin/python3 -B "$bench" run "$STOCK_DD" \
+  "$out/before" "$out/candidate" --published "$L80_ELF"
+/usr/bin/python3 -B integration/memory_contract.py "$STOCK_DD" "$out/candidate"
+taskset -c 0,1 /usr/bin/python3 -B "$bench" run "$STOCK_DD" \
+  "$out/timed-before" "$out/timed" --diagnostic
+```
+
+[The benchmark](integration/bench_reads.py) retains the full static
+link audit and help probe. Performance-only builds skip deployment
+qualification. Never promote them based on timing. Run the normal
+conformance command separately for release. Stock uses SQLite 3.46.1
+and DD_SCRIPTW_NATIVE=0. Each rotation starts fresh servers with copies
+of the same stock-generated databases and 33 frames per shard pinned
+by stock readers. Exclude first read and second-key warmup. Validate
+each of 31 alternating responses. Report median and nearest-rank p95
+over pooled requests. Sequential rate divides completed requests by
+the sum of timed HTTP durations, excluding validation between requests.
+Separately trace four warm requests for base and WAL reads. Do not mix
+the optional synchronous scope into the ordinary KV comparison.
+
+[Diagnostic builds](integration/read_profile.py) time a single JS fetch
+with one list or snapshot operation. Subtract all RPC time from js_call
+to measure guest work. The RPC residual contains queue waits, packet
+transfer, reply assembly and any other RPCs. The bridge excludes
+dd_db_query calls. SQL includes crossing the owner boundary. Medians
+from eleven warm turns exclude initial reads. These observations cannot
+separate syscall time or storage CPU from scheduling. Never use a
+diagnostic executable for the HTTP series.
