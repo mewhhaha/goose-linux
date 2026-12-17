@@ -235,3 +235,22 @@ direct cancel calls with checked socket resets. Keep the provider's
 group validation, WAL cuts and stock comparisons intact. In particular,
 never treat unavailable evidence after sync as permission to retry.
 See SPEC.md for the different live and first-owner expectations.
+
+## L58 full-server rollback handoff
+
+The pinned DD ca6dff2 function rt_rollback in src/dd_worker.goose
+reads one deployment **before** ctrl_rollback. At SQLite 6a6615b
+the following exact lookup is missing from sql_owner.goose plan().
+
+```sql
+SELECT worker_name, deployment_id, source, config_json, assets_json, server_modules_json, asset_headers, temporary, expires_at_ms FROM deployments WHERE deployment_id = ?
+```
+
+Preserve all nine fields in order, null headers and expiry, row absence,
+worker identity and temporary expiry. The active list and detail projection
+have different selection or column semantics. Linux exercises the actual
+POST /v1/admin/rollback and requires the original deployment ID on success.
+Test the subsequent ctrl_rollback write, public route and independent
+stock reopen. Until then the endpoint returns HTTP 500 with
+`failed to load deployment`. No database substitution or direct update
+is used. Earlier ctrl_rollback coverage remains a narrower result.

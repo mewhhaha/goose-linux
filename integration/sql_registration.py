@@ -12,13 +12,13 @@ import dd
 sys.path.insert(0, str(dd.ROOT / 'tests'))
 from audit import check_trace, static_elf
 
-OWNER = "0febbd826e4d1073704b38f09e74f9db339af36f"
+OWNER = "6a6615b05d1ff12192046b0152ac706292e4102e"
 
 
 def build(work, checkout, src, *, control=False):
     data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
                                     "tests/dd/sql_trace.goose", "tests/dd/points.goose",
-                                    "tests/dd/dispatch.goose", "tests/dd/native_lanes.goose",
+                                    "tests/dd/callbacks.goose", "tests/dd/dispatch.goose", "tests/dd/native_lanes.goose",
                                     "tests/dd/group_source.py", "tests/dd/candidate.goose",
                                     "tests/dd/group_trace.goose", "tests/dd/mutations.goose",
                                     "tests/dd_dispatch.py", "tests/dd_lanes.py",

@@ -114,3 +114,14 @@ L55 pins [the HTTPS registration and stock WebCrypto inventory](https://github.c
 HTTPS owns all five pending provider adapters. Linux checks their exact
 missing signatures until the provider and DD failure semantics are tested.
 The six HTTP bindings remain unarmed in the full server selector.
+
+## L57 provider boundary
+
+[HTTPS D33](https://github.com/mewhhaha/goose-https/blob/3042625254846eb3784cf3823b240fa482407457/DD_ABI.md)
+supersedes the L54–55 missing-provider inventory. Require its pinned
+registration scripts and their strict signature gates. The ordinary
+full link uses register_evp.py. Only --exercise-js selects full_js.py,
+the fixture observer and the externally supervised admission tests.
+No fixture root, authority, test observer or DNS service belongs in
+a release. Keep the provider's resource restrictions and unsupported
+operations explicit. Independent security review remains outstanding.

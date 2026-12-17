@@ -87,3 +87,11 @@ Keep L56's two socket leases and all seven stock mutation comparisons
 when connecting the SQLite project's compiled callback owner. Replace
 the staged command producer at that boundary. Keep delivery, worker-loss
 detection and teardown here, and keep recovery semantics in SQLite.
+
+Use L57–58 for the complete private link. Keep the admission and catalog
+grants restricted to disposable tests. Next unblock rt_rollback through
+the SQLite owner, then require real activated-route rollback and cold
+recovery. Keep the strict flag until this passes. Move replacement to
+generation-owned supervisors that can drain old public requests. Retain
+the compiled callback oracle when bringing Memory into admitted routes.
+Never bypass signed admission or inherit test-only authority in service.

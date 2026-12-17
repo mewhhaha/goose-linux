@@ -1,5 +1,5 @@
 """Reuse SQLite's audited four-worker DD selector in the disposable socket probe."""
-from event_loop import block, replace, HERE
+from event_loop import replace, HERE
 
 
 def select(server, storage, query, request, compiler):
@@ -13,8 +13,7 @@ def select(server, storage, query, request, compiler):
 }
 """
     source += request + compiler + 'const LOOKUP: const u8[:] = '+query+'";\n'
-    source += block(storage, "root struct SqlParams", "fn sqlp_blob")
-    source += block(storage, "fn kv_params", "fn kv_write_params")
+    source += 'import guest.dd_storage;\n'
     source = dispatch(dd_registered.lanes(source,storage),server)
     # Require real socket resets in place of both direct cancel calls in
     # the pinned group selector. Other schedules have no client sockets.

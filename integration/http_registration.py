@@ -9,10 +9,10 @@ import dd
 sys.path.insert(0, str(dd.ROOT))
 import build
 
-HTTPS = "a8d46e9d831c6124d798c6377eb02ffaaefc8994"
+HTTPS = "3042625254846eb3784cf3823b240fa482407457"
 
 
-def install(work, checkout, src):
+def install(work, checkout, src, exercise):
     root = work/"outbound"
     data = subprocess.check_output(["git", "-C", checkout, "archive", HTTPS])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -23,6 +23,20 @@ def install(work, checkout, src):
     stage.mkdir()
     build.unpack(stage)
     path = str(stage/build.GOOSE/"bin")+os.pathsep+os.environ["PATH"]
-    subprocess.run([sys.executable, "-B", root/"tests/dd/register_http.py", src],
+    entry = "full_js.py" if exercise else "register_evp.py"
+    subprocess.run([sys.executable, "-B", root/"tests/dd"/entry, src],
                    cwd=root, env=dict(os.environ, PATH=path), check=True, timeout=180)
-    print("Managed HTTP registration", HTTPS, flush=True)
+    print("Managed HTTP and WebCrypto registration", HTTPS, entry, flush=True)
+
+
+def exercise_js(work, server):
+    root = work/"outbound"
+    # D33 builds its own admission supervisor with its separately
+    # pinned tools. The server above still uses the Linux toolchain.
+    subprocess.run(["sh",root/"scripts/toolchain.sh"],cwd=root,check=True,timeout=180)
+    stage = root/"build/tools"
+    path = os.pathsep.join((str(stage/"goose-to-wasm-v2026.6-5-linux-x64/bin"),str(stage),os.environ["PATH"]))
+    profile = "fast" if build.OPT == "-O0" else "release"
+    subprocess.run([sys.executable,"-uB",root/"tests/dd/js_fetch.py","--profile",profile,
+                    "--registered",server],cwd=root,env=dict(os.environ,PATH=path,GOOSEW_DAEMON="0"),
+                   check=True,timeout=200)

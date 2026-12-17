@@ -14,7 +14,7 @@ import build
 
 def prepare(work, checkout, pin):
     data = subprocess.check_output(["git","-C",checkout,"archive",pin,
-        "scripts/dd_stock.sh", "tests/dd_mutations.py", "tests/dd_oracle.py",
+        "scripts/dd_stock.sh", "tests/dd_mutations.py", "tests/dd_callbacks.py", "tests/dd_oracle.py",
         "tests/wal_append.py", "tests/dd/transport.goose", "tests/dd/consumer.goose",
         "tests/dd/state_trace.goose"])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:

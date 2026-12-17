@@ -43,7 +43,10 @@ def imports(module, missing):
         raise ValueError(("missing imports", expected))
 
 
-def check(checkout, strict, codecs, https, sockets):
+def check(args):
+    checkout, codecs, https = args.checkout, args.codecs, args.https
+    sockets, callbacks = args.sockets, args.callbacks
+    exercise, persist = args.exercise_js, args.persist
     missing = MISSING if codecs is None else {k: v for k,v in MISSING.items() if not k.startswith("dd_encoder_")}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -56,13 +59,19 @@ def check(checkout, strict, codecs, https, sockets):
             codec_registration.install(work, codecs, tree)
         if https is not None:
             import http_registration
-            http_registration.install(work, https, tree)
+            http_registration.install(work, https, tree, exercise)
             missing = {k: v for k,v in missing.items() if not k.startswith("http_")}
             if len(missing) != 5 or not all(k.startswith("evp_") for k in missing):
                 raise ValueError("review WebCrypto inventory")
+            missing = {}
         if sockets:
             # Only the dedicated disposable entry receives write authority.
             (work/"socket-test").touch()
+        if persist:
+            import live_registered
+            live_registered.install(tree)
+        if callbacks:
+            (work/"callback-test").touch()
         trace = work/"compile.trace"
         start = time.monotonic()
         p = subprocess.run(["strace", "-qq", "-f", "-e", "trace=execve,execveat,open,openat,openat2",
@@ -72,22 +81,44 @@ def check(checkout, strict, codecs, https, sockets):
         lines = [line for line in p.stderr.decode().splitlines() if line.startswith("unbound ")]
         expected = [f"unbound env.{name} FuncType {{ params: [{', '.join(['I64']*n)}], results: [{ret}] }}"
                     for name, (n, ret) in missing.items()]
-        if p.returncode != 4 or (stage/"native.elf").exists() or sorted(lines) != sorted(expected):
+        if not missing:
+            if p.returncode or lines or not (stage/"native.elf").is_file():
+                raise SystemExit(f"full link failed {p.returncode} {p.stderr[-3200:]!r}")
+        elif p.returncode != 4 or (stage/"native.elf").exists() or sorted(lines) != sorted(expected):
             raise SystemExit(f"full server blocker changed, require review {p.returncode} {p.stderr[:3200]!r}")
         tools = native_audit.check_compiler(trace)
         imports(stage/"native.wasm", missing)
         imports(stage/"ready.wasm", {})
         print(f"registered cold builds {time.monotonic()-start:.3f}s", sorted(tools))
         native_audit.static_elf(stage/"probe.elf")
-        if sockets:
+        if not missing:
+            server = stage/"native.elf"
+            native_audit.static_elf(server)
+            help_text = subprocess.run([server,"--","--help"],cwd=work,env={},capture_output=True,
+                                       timeout=15,check=True)
+            assert not help_text.stderr and help_text.stdout.startswith(b"Usage: dd_server "),help_text
+            print("PASS full static DD ELF --help, empty environment", flush=True)
+            if persist:
+                subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
+                                "gate", dd.ROOT/"integration/live_registered.py",server,
+                                *(["--require-rollback"] if args.require_rollback else [])],
+                               cwd=work,check=True,timeout=180)
+            if exercise:
+                http_registration.exercise_js(work,server)
+        if sockets or callbacks:
             import group_oracle
             group_oracle.prepare(work, checkout, owner.OWNER)
         test = "test_shard_sockets.py" if sockets else "registered_kv.py"
+        if callbacks:
+            test = "test_callbacks.py"
         subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
                         "gate", dd.ROOT/"integration"/test,stage,tree],
-                       cwd=work,check=True,timeout=240 if sockets else 100)
+                       cwd=work,check=True,timeout=240 if sockets or callbacks else 100)
+        if not missing:
+            print("PASS registered DD link and independent probe")
+            return
         print("::warning::BLOCKED full native DD after SQL, completion and guest registration", ", ".join(missing))
-        if strict:
+        if not args.check_blocker:
             raise SystemExit(1)
 
 
@@ -99,16 +130,24 @@ if __name__ == "__main__":
     parser.add_argument("--check-blocker", action="store_true")
     parser.add_argument("codecs", type=Path, nargs="?")
     parser.add_argument("--https", type=Path)
-    parser.add_argument("--sockets", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    parser.add_argument("--exercise-js",action="store_true")
+    parser.add_argument("--require-rollback",action="store_true")
+    for name in ("--sockets","--callbacks","--persist"):
+        mode.add_argument(name, action="store_true")
     args = parser.parse_args()
-    if args.sockets and not args.check_blocker:
-        parser.error("--sockets requires --check-blocker for the disposable fixture")
+    if args.require_rollback and not args.persist:
+        parser.error("--require-rollback requires --persist")
+    if args.https is not None and args.check_blocker:
+        parser.error("the composed gate requires a successful link. Remove --check-blocker")
     if (args.https is not None or args.sockets) and args.codecs is None:
         parser.error("required: codecs checkout")
+    if (args.sockets or args.exercise_js or args.callbacks or args.persist) and args.https is None:
+        parser.error("required: --https checkout")
     if args.codecs is None and not args.check_blocker:
         parser.error("required: codecs checkout")
     if args.codecs is None:
         print("::notice::L51 encoder registration NOT RUN. Guest-only negative control.")
     if args.https is None:
         print("::notice::Managed HTTP registration NOT RUN. Use --https for the composed gate.")
-    check(args.checkout, not args.check_blocker, args.codecs, args.https, args.sockets)
+    check(args)

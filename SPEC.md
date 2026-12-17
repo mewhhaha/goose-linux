@@ -1748,3 +1748,90 @@ profile 6 socket, 5 KV and 7 Memory cases passed. Registered socket
 cold builds took 25.492 s and 49.762 s during concurrent tests.
 Both strict commands exited 1 with the same five unresolved calls.
 These are local checks. Hosted Actions did not start due to billing.
+
+## L57 — full registered link and instrumented JS
+
+L57–58 supersede the historical L54–56 commands and import failures.
+Use Linux x86-64, the README prerequisites, Git, OpenSSL CLI, GNU tar,
+patch, dpkg-deb, Python with TLS support and independent stock SQLite
+3.46.1 as pinned by the provider. Grant read access only to the following
+already-authorized local histories. CI never acquires other credentials.
+
+| Provider | Pinned revision | Contract |
+| --- | --- | --- |
+| goose-sqlite | 6a6615b05d1ff12192046b0152ac706292e4102e | All 22 SQL bindings on the supported subset, grouped recovery and compiled callback evidence |
+| goose-codecs | 95ad733dc568297299f85fda188fe53e69a72ba6 | DD-owned bounded streams and cancellation |
+| goose-https | 3042625254846eb3784cf3823b240fa482407457 | Managed HTTP and five WebCrypto bindings, signed admission and JS fixture |
+
+Run all four README commands at both -O0 and -O2. With HTTPS selected,
+reject the old --check-blocker mode. Require successful full linking,
+no outstanding DD, HTTP or EVP imports, compiler trace without C or
+object inputs and a static x86-64 ELF without interpreter or dynamic
+section. Launch the actual --help entry with an empty environment.
+Omitting HTTPS remains a separate negative control. The uninstrumented
+configuration has no catalog provisioning or service trust grant.
+A cold empty-directory launch without grants failed storage initialization.
+
+For --exercise-js the pinned D33 registrar adds a fixture argument marker
+and an observer. Use the admission supervisor built separately by HTTPS
+with its digest-checked goosew v2026.6-5 and wtime-aot v0.15.0. The server
+continues to use Linux's pinned v2026.6-2 and v0.14.0. Require actual JS
+digest, HMAC sign/verify, derivation, GCM, exception and key isolation
+checks, limits, revocation, malformed DNS and certificate rejection,
+binary POST, gzip, redirects, queued and active aborts, truncation,
+deadlines, slot retirement and joins. See HOST_ABI.md. Closed fixtures
+provide no general service authority or independent security review.
+
+## L58 — persistent admitted deployment and compiled Memory
+
+* --persist adds the four reviewed SQL grant switches only around
+  rt_init in a disposable full-server copy. Empty --data-dir selects
+  leaf names under a temporary working directory. Use fresh loopback
+  ports, a per-launch test bearer, empty environment and the actual
+  private and public listeners. Require unauthorized metrics rejection,
+  authenticated /v1/deploy, public native Scriptw fetch, TCP reset after
+  the gzip header starts, subsequent requests with exact decoded bytes,
+  signal shutdown and zero orphans. Repeat the first version after
+  restart. Replace it on the next launch before the first guest fetch.
+  Verify both source records and the active deployment by independently
+  opening copied database and WAL bytes without the shared index. Require
+  integrity checks for both control and cache.
+* --persist --exercise-js uses the identical instrumented server ELF
+  for those five launches and the subsequent D33 exercises. Each launch
+  has its own scoped process environment. The JS fixture supplies
+  supervised signals separately from the deployed Scriptw route.
+* --sockets retains the six overlap, five dispatch and seven group
+  schedules. --callbacks uses a distinct registered probe compiled from
+  the same sources and the sibling's three-argument dispatch selector.
+  Run all eight dd_callbacks cases, two actual optimistic atomic callbacks,
+  stock replay of the serialized proposals and two encoded HTTP replies.
+  Cover half-close, one and two resets, four worker-loss boundaries,
+  independent cold recovery, command identity, no duplicate effects
+  and stale saved responses. This probe does not run under /v1/deploy.
+
+The warmed core intentionally rejects new code with HTTP 400. This
+protects immutable inherited templates. Live replacement needs a new
+generation and bounded drain. A cold replacement is verified here.
+Admin rollback is independently blocked as detailed in SQL_ABI.md.
+With the current pin, require exactly HTTP 500 and unchanged deployment,
+including on the fifth launch. The following strict command must fail
+until the missing lookup and the subsequent activation work.
+
+```sh
+python3 integration/full_dd_native.py ../goose-sqlite ../goose-codecs --https ../goose-https --persist --require-rollback
+```
+
+GOOSE_REQUIRE_DD_HTTPS=1 requires the three private history paths
+GOOSE_SQLITE, GOOSE_CODECS and GOOSE_HTTPS in the runner environment.
+GOOSE_REQUIRE_ROLLBACK=1 additionally requires this paired mode and
+successful rollback. Both default off. No credential changes or hosted
+reruns are needed for the local replay. Do not deploy these selectors.
+
+Local L58 results on Linux x86-64 in both profiles passed the paired
+server and JS run, 18 socket and SQL schedules and eight compiled Memory
+schedules. The instrumented registered build took 27.560 s at -O0 and
+55.536 s at -O2 with concurrent work. Both --require-rollback commands
+exited 1 at the exact HTTP 500 above. Replayed the changed CI step's
+optional and missing-input paths for both profiles, in addition to the
+full L55 clean default replay and L58 paired commands. No hosted success
+or release readiness is inferred.

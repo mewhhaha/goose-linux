@@ -283,7 +283,7 @@ fn socket_test(fd: i64, mode: const u8[:]) {
         let _slot = pool_alloc_slot(g_pending,256);
     }
     assert(ddsql::pool.len == 0);
-    start_sql_workers();
+    start_local_sql_pool();
     start_pool();
     var warm: u8[>..] = [];
     var req = HttpRequest {};

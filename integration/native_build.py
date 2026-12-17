@@ -155,6 +155,10 @@ def compile_host(work, restart, bridge=False, event=False, *, server=None, lower
             program = socket_dispatch.select(server, storage, query, request, compiler)
         else:
             program = probe+request+compiler+storage_service+kv
+        if (work.parent/"callback-test").exists():
+            import dd_registered
+            from dd_batch_stage import dispatch
+            program = dispatch(dd_registered.lanes(program,storage),server,ROOT/"integration/shard_sockets.goose")
         (tree/"src/guest/registered_guest.goose").write_text(program)
         w.build_linux_host(goosew, flags("probe.wasm", 4194304), "guest/registered_guest.goose")
         lower(work/"probe.wasm",work/"ready.wasm")

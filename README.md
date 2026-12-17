@@ -213,26 +213,33 @@ loop. Full DD worker ownership remains an open integration gate.
 tests two DD lanes on one native executor. Pass `--core` before the L43
 paths to include first deployment, recovery and rollback.
 
-[Registered native DD](SPEC.md#l48--registered-scriptw-lifecycle-and-strict-native-server-link)
-uses the same owner in a compiled Scriptw probe and the actual server
-build. Run `python3 integration/full_dd_native.py ../goose-sqlite ../goose-codecs`
-for the strict gate. It currently blocks on [11 HTTP and crypto](HOST_ABI.md)
-imports before producing a server ELF.
+## Registered native DD
 
-[L52](SPEC.md#l52--stamped-sql-batches-and-memory-cancellation)
-tests read-only batched KV dispatch and Memory lease cancellation
-inside a separate storage process with the same command.
-[L53](SPEC.md#l53--interrupt-a-compiled-dd-memory-callback) drives the
-same storage owner from a compiled atomic callback and a second reader.
+[L57 and L58](SPEC.md#l57--full-registered-link-and-instrumented-js)
+require three private histories. Run on Linux x86-64 from this checkout.
 
-[Linux L54](SPEC.md#l54--compose-the-managed-https-and-lazy-sqlite-providers)
-adds `--https ../goose-https` to the strict DD command. Five WebCrypto
-imports remain unresolved in that configuration.
+```sh
+export GOOSEW_DAEMON=0 GOOSE_OPT=-O2
+set -- ../goose-sqlite ../goose-codecs --https ../goose-https
+python3 integration/full_dd_native.py "$@"
+python3 integration/full_dd_native.py "$@" --persist --exercise-js
+python3 integration/full_dd_native.py "$@" --sockets
+python3 integration/full_dd_native.py "$@" --callbacks
+```
 
-[L55](SPEC.md#l55--disconnect-and-uncertain-commit-across-dd-shards)
-adds the paired socket and worker-loss command. The staged selector tests
-compiled requests against concurrent shards and sends owner-encoded gzip
-replies. The full executable remains blocked on five WebCrypto imports.
+The first command requires a complete registered static ELF and checks
+its real CLI. The second uses an instrumented executable with disposable
+storage grants, authenticated deploy, public response reset and restart,
+then runs the closed HTTPS/JS cases on the same binary. The remaining
+commands check the separate SQL dispatch and compiled callback entries.
+
+Current limits include replacement before the first public fetch of a
+fresh process, an unsupported admin rollback query and fixture-only
+trust. Add `--persist --require-rollback` to the first command for the
+strict failing endpoint test. The [SQL handoff](SQL_ABI.md) identifies
+the exact lookup. The previous five-import blocker is resolved. Omitting
+HTTPS preserves the 11-import negative control. Use `--check-blocker`
+only for that control or the SQL-only case.
 
 ### Clean local workflow replay
 
