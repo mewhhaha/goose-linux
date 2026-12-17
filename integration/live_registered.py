@@ -299,8 +299,10 @@ fn retire_executors() {
 }
 """)
     tcp = src/"platform/tcp.goose"
-    code = replace(tcp.read_text(),"return linux::listen(linux::LOOPBACK, port, 64);",
-                   "return remember_socket(linux::listen(linux::LOOPBACK, port, 64));")
+    code = tcp.read_text()
+    for address in ("LOOPBACK", "LOOPBACK6"):
+        call = f"linux::listen(linux::{address}, port, 64)"
+        code = replace(code, "return "+call+";", "return remember_socket("+call+");")
     accepted = "    let n = remember_socket(linux::accept(fd));"
     if fault_controls:
         accepted += "\n    if n >= 0 { assert(linux::send_buffer(n,4096) == 0); }"

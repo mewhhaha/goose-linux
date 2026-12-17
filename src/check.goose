@@ -38,15 +38,21 @@ fn pressure(sender: i64, receiver: i64) {
 }
 
 fn main() {
-    check(linux::listen(linux::LOOPBACK, 65536, 1) == linux::INVALID, "overflowing port");
+    check_tcp(linux::LOOPBACK);
+    check_tcp(linux::LOOPBACK6);
+    check_workers();
+}
+
+fn check_tcp(address: const u8[:]) {
+    check(linux::listen(address, 65536, 1) == linux::INVALID, "overflowing port");
     check(linux::start_connect("bad", 1) == linux::INVALID, "short address");
     check(linux::close(4294967296) == linux::BAD_FD, "truncated descriptor");
 
-    let listener = linux::listen(linux::LOOPBACK, 0, 4);
+    let listener = linux::listen(address, 0, 4);
     check(listener >= 0, "listen");
     let port = linux::local_port(listener);
     check(port > 0 && port <= 65535, "ephemeral port");
-    check(linux::listen(linux::LOOPBACK, port, 1) == -98, "address in use");
+    check(linux::listen(address, port, 1) == -98, "address in use");
     check(linux::accept(listener) == linux::AGAIN, "accept would block");
 
     var set = linux::PollSet {};
@@ -66,7 +72,7 @@ fn main() {
     linux::reset(set);
     check(linux::ready(set, 0) == linux::INVALID, "reset");
 
-    let client = linux::start_connect(linux::LOOPBACK, port);
+    let client = linux::start_connect(address, port);
     check(client >= 0, "start connect");
     check(linux::wait_one(client, linux::WRITE, 1000) == linux::WRITE, "connect readiness");
     check(linux::socket_error(client) == 0, "connect result");
@@ -84,6 +90,9 @@ fn main() {
     check(linux::close(peer) == 0 && linux::close(listener) == 0, "close server");
     check(linux::remaining_ms(1, 2) == 0 && linux::remaining_ms(1, 0) == 1, "deadline");
     check(linux::remaining_ms(9223372036854775807, 0) == 2147483647, "deadline cap");
+}
+
+fn check_workers() {
     let event = linux::wakeup();
     check(event >= 0, "worker event");
     let pid, channel = linux::fork_worker();

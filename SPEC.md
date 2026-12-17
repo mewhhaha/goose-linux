@@ -14,7 +14,7 @@ This contract can change internally as described in [AGENTS.md](AGENTS.md).
 | ID | Contract | Reproducible check |
 | --- | --- | --- |
 | L1 | No generated C, native object input, external compiler or external linker in the consumer build. Produce direct Wasm then x64 ELF with LOAD and without INTERP/DYNAMIC. | `tests/audit.py` traces a fresh build, fails closed on unknown executables and native build files, then checks program headers. `test_artifacts` also checks the Wasm import names. |
-| L2 | IPv4 address octets, host-order port 0–65535, network byte order on wire. TCP descriptors nonblocking and close-on-exec. Negative Linux errno on failure. | `test_host_calls` checks invalid inputs, ephemeral port, EADDRINUSE, EAGAIN, connect + SO_ERROR, payload and EOF. `test_split_frame` uses a Python client independent of Goose. |
+| L2 | Four IPv4 or sixteen unscoped IPv6 address octets, host-order port 0–65535, network byte order on wire. TCP descriptors nonblocking and close-on-exec. Negative Linux errno on failure. | `test_host_calls` checks IPv4 and IPv6 loopback, invalid inputs, ephemeral port, EADDRINUSE, EAGAIN, connect + SO_ERROR, payload and EOF. `test_split_frame` uses a Python client independent of Goose. |
 | L3 | Poll record is little-endian i32 fd, i16 events, i16 revents. -1 waits indefinitely, 0 probes and positive i32 values are milliseconds. READ=1, WRITE=4, ERR=8, HUP=16, NVAL=32. A successful wait replaces all revents. | `test_host_calls` covers second-slot readiness, timeouts, overflow, reset, invalidated fd and eventfd coalescing. |
 | L4 | Slices are borrowed synchronously. An operation may transfer fewer bytes. Read zero on a nonempty buffer is EOF. Suppress SIGPIPE and close each owned fd once. | `test_split_frame`, `test_malformed`, `test_premature_eof` and syscall observation below. See pressure coverage below. |
 
@@ -3456,3 +3456,16 @@ In the disposable DD consumer a cold compiler process supplied bounded
 image chunks. Deployment, replacement, restart and rollback served the
 expected worker versions. Recovery from a dead compiler queue owner
 remains open. Keep the worker-only probe separate from the full service.
+
+### Dual-stack DD sockets
+
+Select AF_INET or AF_INET6 from the supplied byte count, keeping the
+existing 28-byte runner ABI. The DD listener adapter accepts 127.0.0.1 and
+::1 only. Each accepted or listening descriptor belongs to the existing
+socket registry. The application owns name resolution and family selection.
+Flow labels and interface scopes are zero.
+
+Both direct profiles passed all six checks in tests/test_linux.py. The
+kernel trace includes nonblocking IPv6 connect to ::1. Each family
+exercises backlog, ephemeral ports, accept, SO_ERROR, partial writes
+under pressure, EOF and cleanup.

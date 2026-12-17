@@ -41,6 +41,8 @@ class LinuxHost(unittest.TestCase):
                                  OUT / "check.elf"], check=True, timeout=15,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertRegex(result.stderr, r"socket\(AF_INET, SOCK_STREAM.*SOCK_CLOEXEC.*SOCK_NONBLOCK")
+        self.assertRegex(result.stderr, r"socket\(AF_INET6, SOCK_STREAM.*SOCK_CLOEXEC.*SOCK_NONBLOCK")
+        self.assertRegex(result.stderr, r'connect\(.*AF_INET6.*"::1"')
         self.assertRegex(result.stderr, r"accept4\(.*SOCK_CLOEXEC.*SOCK_NONBLOCK.*= [0-9]+")
         self.assertRegex(result.stderr, r"sendto\(.*MSG_NOSIGNAL.*= -1 EAGAIN")
         self.assertRegex(result.stderr, r"poll\(.*POLLOUT.*= 1")

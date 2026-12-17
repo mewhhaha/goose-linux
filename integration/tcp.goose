@@ -7,6 +7,7 @@ import linux.termination;
 fn retry(n: i64) -> bool { n == linux::AGAIN || n == linux::INTR }
 
 fn bind_ip(ip: const u8[:], port: i64) -> i64 {
+    if ip == "::1" { return linux::listen(linux::LOOPBACK6, port, 64); }
     if ip != "127.0.0.1" { return -1; }
     return linux::listen(linux::LOOPBACK, port, 64);
 }
