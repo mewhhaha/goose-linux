@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from dd import OUT, ROOT, unpack_dd
+from sql_abi import check as check_sql
 
 SCRIPTW = "cb962733e4f40def15579b6a2e6d3d95ac45300f"
 DIGEST = "836c4efae609a4bff5a58fbf4290801073ee5f4162d8fee6ea07c93d68f19892"
@@ -47,6 +48,8 @@ def check(strict):
                            env=dict(os.environ, BUILD_OUT=str(products), GOOSEW_DAEMON="0"))
         marker = b'"env"::"sql_open" (FuncType { params: [I64, I64], results: [I64] }) is not supported'
         wasm = products / "dd_server.wasm"
+        if wasm.is_file():
+            check_sql(wasm, tree)
         if p.returncode == 0:
             if not strict:
                 raise SystemExit("link blocker changed. Replace the negative control with a full server gate")

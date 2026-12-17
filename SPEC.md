@@ -829,3 +829,11 @@ iterator in test_handoff yields only verified closed images inside the
 stock oracle's temporary scope. Keep the codec implementation and its
 stock decoders outside this repository. The ordinary Linux gate always
 uses identity and only the pinned SQLite checkout.
+
+## L27 — full SQL ABI inventory
+
+L23 checks all 22 SQL signatures against [the TSV](integration/sql_abi.tsv)
+in every fresh direct module. Use `python3 integration/sql_abi.py MODULE SRC`
+to repeat against the emitted file and prepared DD source directory.
+[SQL_ABI.md](SQL_ABI.md) documents the ownership and acceptance contract.
+Keep L23 strict until the real host implementations link and run.
