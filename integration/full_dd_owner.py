@@ -1,5 +1,6 @@
 """Negative full-server control with the real same-memory read owner staged."""
 import argparse
+import sys
 import os
 from pathlib import Path
 import subprocess
@@ -16,9 +17,9 @@ def check(checkout, strict):
         tree = full_dd.sources(work)
         elf = owner.build(work, checkout, tree)
         import dd_link
-        expected = owner.register(work, tree, elf)
+        owner.register(work, tree, elf)
         products = work/"toolchain/linux"
-        p = subprocess.run([dd.ROOT/"build.py", "--large-host", tree/"dd_server.goose"],
+        p = subprocess.run([sys.executable,owner.__file__,work,tree],
                            cwd=dd.ROOT, capture_output=True, timeout=300,
                            env=dict(os.environ, BUILD_OUT=str(products), GOOSEW_DAEMON="0"))
         wasm = products/"dd_server.wasm"
@@ -26,12 +27,19 @@ def check(checkout, strict):
             raise SystemExit(p.stderr[-2000:])
         with wasm.open("rb") as module:
             remaining = dd_link.imports(module)
-        if remaining != expected:
+        if remaining:
             raise SystemExit(f"unexpected residual SQL imports {remaining}")
-        marker = b'"env"::"dd_db_checkpoint" (FuncType { params: [I64], results: [I64] }) is not supported'
+        section, _, _ = dd_link.check(wasm, {})
+        stream = section(2)
+        for _ in range(dd_link.unsigned(stream)):
+            namespace, name = dd_link.vector(stream), dd_link.vector(stream)
+            if stream.read(1) != b"\0" or name in (b"dd_address", b"dd_copy_in", b"dd_copy_out"):
+                raise ValueError((namespace,name))
+            dd_link.unsigned(stream)
+        marker = b'"env"::"dd_notify" (FuncType { params: [], results: [] }) is not supported'
         if not p.returncode or marker not in p.stderr or (products/"dd_server.elf").exists():
             raise SystemExit(f"expected full server blocker changed {p.stderr[-1000:]!r}")
-        print("::warning::BLOCKED full DD after 17 source bindings", sorted(remaining), marker.decode())
+        print("::warning::BLOCKED full DD after 22 SQL bindings", sorted(remaining), marker.decode())
         if strict:
             raise SystemExit(1)
 

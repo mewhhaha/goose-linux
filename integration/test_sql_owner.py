@@ -30,6 +30,19 @@ def observer(elf, root, db):
 
         try:
             first = version()
+            step("checkpoint", -1)
+            step("m-pin", 1)
+            step("m-pin", 0)
+            step("m-held", 1)
+            step("m-wait")
+            step("m-second")
+            step("m-cancel")
+            step("m-unpin", 1)
+            step("m-pin", 0)
+            step("m-cancel2")
+            step("m-pin", 1)
+            step("m-unpin")
+            step("m-held")
             step("direct", -1)
             step("grant", first)
             for _ in range(32):

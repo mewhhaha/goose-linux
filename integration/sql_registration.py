@@ -2,7 +2,6 @@
 import io
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -13,14 +12,13 @@ import dd
 sys.path.insert(0, str(dd.ROOT / 'tests'))
 from audit import check_trace, static_elf
 
-OWNER = "727b2db8b148f518c8053a676469252726b30d15"
-UNBOUND = {"dd_db_checkpoint", "sql_memory_pending",
-           "sql_memory_pinned", "sql_memory_try_pin", "sql_memory_unpin"}
+OWNER = "f47ab55020ef2db6bbd4a56a2eca4346291d6ba7"
 
 
 def build(work, checkout, src):
     data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
-                                    "tests/dd/sql_trace.goose", "vendor/dd-abi",
+                                    "tests/dd/sql_trace.goose", "tests/dd/points.goose",
+                                    "scripts/dd_relocate.py", "vendor/dd-abi",
                                     "scripts/dd_link.py", "scripts/dd_observer.py", "scripts/reference.sh"])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(work, filter="data")
@@ -30,9 +28,9 @@ def build(work, checkout, src):
     # No mode of this staged consumer may opt in to SQL writes.
     fixture = work/"tests/dd/sql_trace.goose"
     trace = fixture.read_text()
-    if trace.count("ddsql::allow_writes = true;") != 2:
+    if trace.count("ddsql::allow_writes = true;") != 2 or trace.count("ddsql::allow_checkpoints = true;") != 1:
         raise ValueError("review owner write policy")
-    fixture.write_text(trace.replace("ddsql::allow_writes = true;", ""))
+    fixture.write_text(trace.replace("ddsql::allow_writes = true;", "").replace("ddsql::allow_checkpoints = true;", ""))
     # The sibling owns SQL, signature checks and intrinsic lowering. Supply
     # this checkout's pager sources, tools and Linux runner to that build.
     (work/"vendor/goose-linux").symlink_to(dd.ROOT)
@@ -52,10 +50,10 @@ def build(work, checkout, src):
     static_elf(elf)
     sys.path.insert(0,str(work/"scripts"))
     import dd_link
-    assert set(dd_link.CATALOG_TYPES)-dd_link.BOUND == UNBOUND
+    assert set(dd_link.CATALOG_TYPES) == dd_link.BOUND and len(dd_link.BOUND) == 22
     dd_link.check(elf.with_suffix(".unlinked.wasm"), {n: dd_link.CATALOG_TYPES[n] for n in dd_link.BOUND})
     dd_link.check(elf.with_suffix(".wasm"), {})
-    print("SQL owner", OWNER, sorted(names), "unavailable", sorted(UNBOUND))
+    print("SQL owner", OWNER, sorted(names), "registered",len(dd_link.BOUND))
     return elf
 
 
@@ -66,4 +64,21 @@ def register(work, tree, elf):
     shutil.copy2(work/"sqlite.goose", tree)
     shutil.copytree(dd.ROOT/"src/linux", tree/"linux")
     dd_link.bind_guest(elf.with_suffix(".unlinked.wasm"), tree/"sqlite/host.goose")
-    return {n: dd_link.CATALOG_TYPES[n] for n in UNBOUND}
+
+
+def link(work, tree):
+    """Run the verified memory64 lowering before the standard Linux linker."""
+    import dd_link
+    import build as host
+    host.OUT = work/"toolchain/linux"
+    with tempfile.TemporaryDirectory(dir=host.OUT) as tmp:
+        stage = Path(tmp)
+        host.unpack(stage)
+        host.build(stage, [tree/"dd_server.goose"], large_host=True, lower=dd_link.intrinsics)
+
+
+if __name__ == "__main__":
+    work, tree = map(Path, sys.argv[1:])
+    sys.path.insert(0,str(work/"scripts"))
+    sys.path.insert(0,str(dd.ROOT))
+    link(work, tree)

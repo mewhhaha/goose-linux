@@ -92,8 +92,8 @@ statement lifetime and data_version semantics in goose-sqlite.
 
 `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_sql_owner.py ../goose-sqlite`
 and the -O0 equivalent use SQLite
-[727b2db](https://github.com/mewhhaha/goose-sqlite/tree/727b2db8b148f518c8053a676469252726b30d15).
-Our staged fixture removes both write opt-ins. Its scripts/dd_link.py
+[f47ab55](https://github.com/mewhhaha/goose-sqlite/tree/f47ab55020ef2db6bbd4a56a2eca4346291d6ba7).
+Our staged fixture removes both write opt-ins and checkpoint authorization. Its scripts/dd_link.py
 supplies typed forwarding and the three memory64 address and copy
 intrinsics. It consumes this project's current pager and runner. The
 build compares the catalogs, checks provider and consumer signatures
@@ -110,7 +110,7 @@ release before process exit. The stock oracle alone mutates rows. Also
 compare main and WAL bytes around read/error calls and finish with stock
 checkpoint and integrity checks.
 
-The 17-function registration includes sql_observer, sql_pending_write
+The 22-function registration includes sql_observer, sql_pending_write
 and sql_version. Run DD's actual sampling, capture and release paths
 against a separate stock connection. Check rollback, overlapping pending
 writes, cancellation, external commits, underflow and token retirement.
@@ -120,30 +120,28 @@ process boundaries.
 Use integration/sql_registration.py as the trusted boundary. Call
 build(work, checkout, src) to check both artifacts against the pinned
 provider and catalog. Call register(work, tree, elf) in the same staging
-process for a fresh DD tree. It returns the exact expected residual
-signatures. The sibling owns the typed forwarders, intrinsic lowering
-and SQL behavior. Linux supplies its current audited runner and pager.
-Keep the unbound set explicit and add independent behavioral checks
-before removing any entry. L23 still checks raw full DD independently.
+process for a fresh DD tree. Run link(work, tree) in the isolated builder
+with that archive's scripts on the import path. The sibling owns the
+typed forwarders, intrinsic lowering, import relocation and SQL behavior.
+Linux supplies its audited runner and pager. L23 checks raw DD separately.
+
+L36 additionally checks exclusive Memory pin acquisition, denial of a
+second pin, two waiters, cancellation, release with a waiter, reacquisition
+and release without a waiter. A checkpoint request must fail under the
+read-only policy. Successful writes, quiescent state-shard checkpoints
+and contention beyond this serialized model belong to the sibling's
+own tests. The registered symbols do not imply arbitrary SQL support.
 
 ## L37 — remaining full-server imports
 
 Run `python3 integration/full_dd_owner.py ../goose-sqlite` for the strict
 release gate. It currently exits nonzero. The paired CI diagnostic uses
-`--check-blocker` and requires the precise failure below. The L23 raw
-build remains unchanged.
+`--check-blocker` and requires the precise failure below.
 
-Stage the L36 typed forwarders in DD's full prepared Scriptw tree. The
-goosew memory64 module now has five remaining SQL imports. Verify each
-signature and require the first unresolved native import to be
-`env.dd_db_checkpoint(i64) -> i64`. Both profiles produced this result.
-A new blocker, a missing Wasm module or any purported complete ELF fails
-the diagnostic. The other four SQL functions are sql_memory_pending,
-sql_memory_pinned, sql_memory_try_pin and sql_memory_unpin.
-
-This covers declarations and binding reachability. L36's intrinsic
-lowering applies to its scoped module. The full server still needs
-address and copy lowering that handles the larger import set, the
-rest of the DD host surface, and real SQL semantics for all its queries.
-Solving a symbol mismatch alone cannot enable writes or Memory pins.
-Coordinate real WAL checkpoint behavior with goose-sqlite first.
+Stage the L36 forwarders in the full prepared Scriptw tree. Lower the
+three memory64 intrinsics with the pinned sibling's relocator before
+invoking wtime's Linux linker. Require all 22 typed providers, no residual
+SQL or memory helper imports and no ELF. The first unresolved import is
+`env.dd_notify() -> ()`. Any drift fails the diagnostic. DD's control
+schema, publication transactions and recovery still need behavioral
+coverage with the same owner before enabling live persistent deployments.

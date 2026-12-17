@@ -143,7 +143,7 @@ def install_runner_bindings(wtime_root):
         runner.write((ROOT / "support/scheduler.goose").read_bytes())
 
 
-def build(stage, sources, native_runner=False, large_host=False):
+def build(stage, sources, native_runner=False, large_host=False, *, lower=None):
     install_runner_bindings(stage / f"wtime-{REV}")
     goosew = str(stage / GOOSE / "bin/goosew")
     bootstrap = str(stage / "wtime-aot")
@@ -178,6 +178,10 @@ def build(stage, sources, native_runner=False, large_host=False):
             wtime.build_linux_host(goosew, flags, memory_views=True)
         else:
             subprocess.run([goosew, source.resolve(), *flags], check=True)
+        if lower is not None:
+            raw = wasm.with_suffix(".raw.wasm")
+            wasm.rename(raw)
+            lower(raw, wasm)
         # This upstream helper creates a temporary linker with runner.goose
         # embedded. The release compiler alone cannot resolve wt_socket etc.
         wtime.link_linux_host(goosew, bootstrap, wtime.tool_digest(bootstrap),
