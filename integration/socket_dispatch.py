@@ -16,6 +16,17 @@ def select(server, storage, query, request, compiler):
     source += block(storage, "root struct SqlParams", "fn sqlp_blob")
     source += block(storage, "fn kv_params", "fn kv_write_params")
     source = dispatch(dd_registered.lanes(source,storage),server)
+    # Require real socket resets in place of both direct cancel calls in
+    # the pinned group selector. Other schedules have no client sockets.
+    source = replace(source, """    assert(qput(job));
+    let cancelled = mode == "cancel";
+    if cancelled { assert(lanes::cancel(box,stamps[0]) == lanes::Cancel.Draining); }""","""    let cancelled = mode == "cancel";
+    var peers = [-1;2];
+    if cancelled { peers = mutation_peers(); }
+    assert(qput(job));
+    if cancelled { retire_group_peer(peers[0],box,stamps[0]); }""")
+    source = replace(source,'if cancelled { assert(lanes::cancel(box,stamps[2]) == lanes::Cancel.Draining); }',
+                     'if cancelled { print("queued"); retire_group_peer(peers[1],box,stamps[2]); }')
     # Keep sibling modes unchanged. A separate mailbox for a concurrent
     # Memory point means it cannot consume the writer's permission.
     start = "fn barrier(token: i64, write: bool = true) {"

@@ -79,6 +79,9 @@ def check(checkout, strict, codecs, https, sockets):
         imports(stage/"ready.wasm", {})
         print(f"registered cold builds {time.monotonic()-start:.3f}s", sorted(tools))
         native_audit.static_elf(stage/"probe.elf")
+        if sockets:
+            import group_oracle
+            group_oracle.prepare(work, checkout, owner.OWNER)
         test = "test_shard_sockets.py" if sockets else "registered_kv.py"
         subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
                         "gate", dd.ROOT/"integration"/test,stage,tree],

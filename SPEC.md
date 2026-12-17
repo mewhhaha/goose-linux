@@ -1699,3 +1699,52 @@ journal, arbitrary pipelining, mid-send reset handling or unmodified server
 launch is implied. The test supervisor retains known prior and proposed
 revisions across restarts. A service must preserve this evidence across
 owner loss and quarantine unreadable or divergent outcomes.
+
+## L56 — grouped Memory mutation delivery after client resets
+
+Repeat L55's `--sockets` command and L54's strict check in both profiles.
+Use the same SQL and HTTPS histories and upgrade the encoder owner to
+goose-codecs 95ad733dc568297299f85fda188fe53e69a72ba6. Keep
+GOOSE_REQUIRE_DD_HTTPS=1 for required mode. The socket test must now
+also print seven `PASS Memory dispatcher` lines.
+
+The same audited static probe executes the five-command group on DD's
+four SQL process workers. SQLite supplies the pinned command trace,
+commit decoder, grouped savepoints, owner, evidence policy and
+independent DD SQL oracle. Build the reference consumer separately
+using the same direct toolchain. Only the reference process executes
+its emitted statements with stock SQLite.
+
+The disposable selector binds the delivery handles for lanes 0 and 2
+to actual loopback clients after worker creation. A reset on the first
+connection must enter draining while the transaction is held. On normal
+completion or explicit abort, reset the second after dequeue and before
+lease retirement. Require an observed receive error for both. Never
+substitute a stdin cancellation command. The test controller supplies
+only the write barriers, SQL oracle and kill timing.
+
+| tests/dd_mutations.py from the pinned owner | Required observation |
+| --- | --- |
+| group, cancel | Match stock tables, floor, versions, saved commands and outbox. Suppress only cancelled replies. Saved command replay leaves the WAL byte-identical. |
+| cancel abort | Reject after staging the item savepoints. No WAL growth or new observer version. |
+| cancel writing | Kill the selected owner before WAL output. Both live and cold readers retain prior state. |
+| cancel frame | Incomplete frame. Goose reports unavailable. Cold stock recovery sees prior state. |
+| cancel synced | Live pre-publication view remains prior. Goose refuses to infer a live result. Fresh owners without the shared index find published bytes. |
+| cancel published | Independent readers see the new group. Reconcile saved commands and reject mismatched evidence. |
+
+These are delivery leases for the SQL trace. The HTTP requests do
+not generate the mutation bytes. The L55 compiled guest path exercises
+the concurrent KV batch and Memory point separately. The release gate
+still needs compiled callback mutation persistence, service-owned intent
+recovery and the five missing WebCrypto calls. No untested production
+write authority is added to the server.
+
+Local x86-64 evidence for L56 used the README clean replay on Linux
+45dcc25 (292.4 s at -O0 and 396.1 s at -O2) and codecs 95ad733
+(50.4 s and 56.0 s). The L56 delta reran the changed workflow step
+with inputs missing in both optional and required mode, plus the actual
+private socket and strict commands with all three providers. In each
+profile 6 socket, 5 KV and 7 Memory cases passed. Registered socket
+cold builds took 25.492 s and 49.762 s during concurrent tests.
+Both strict commands exited 1 with the same five unresolved calls.
+These are local checks. Hosted Actions did not start due to billing.

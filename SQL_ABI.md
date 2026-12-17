@@ -228,3 +228,10 @@ must remain unavailable throughout cancellation until result retirement.
 A dead process worker invalidates all queues in this generation, including
 work on surviving shards. Reopen and compare both possible revisions
 without retrying the write. See L55 for the limits of supervisor recovery.
+
+L56 stages the pinned `dd_mutations.py` and `dd_stock.sh` from the
+same SQLite archive as the owner. Linux replaces the trace's two
+direct cancel calls with checked socket resets. Keep the provider's
+group validation, WAL cuts and stock comparisons intact. In particular,
+never treat unavailable evidence after sync as permission to retry.
+See SPEC.md for the different live and first-owner expectations.

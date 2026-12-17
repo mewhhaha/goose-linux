@@ -317,3 +317,29 @@ fn socket_test(fd: i64, mode: const u8[:]) {
     assert(completion::shutdown() == 0);
     print("joined");
 }
+
+// The pinned command trace supplies the mutation bytes. These sockets
+// are the delivery leases on lanes zero and two, never SQL worker fds.
+fn mutation_peers() -> i64[2] {
+    let listener = tcp::listen("127.0.0.1:0");
+    assert(listener > 0);
+    print(tcp::local_port(listener));
+    var wire: u8[>..] = [];
+    var clients = [-1;2];
+    clients[0] = socket_request(listener,"/group/0",wire);
+    clients[1] = socket_request(listener,"/group/2",wire);
+    tcp::close(listener);
+    g_fetch.jobs[0].stream_handle = clients[0];
+    g_fetch.jobs[2].stream_handle = clients[1];
+    return clients;
+}
+
+fn retire_group_peer(handle: i64, box: lanes::Inbox&, stamp: lanes::Stamp) {
+    assert(handle > 0 && g_fetch.jobs[stamp.lane].stream_handle == handle);
+    assert(linux::wait_one(tcp::descriptor(handle),linux::READ,10000) > 0);
+    var byte: u8[1] = [0];
+    assert(tcp::read(handle,byte) == -2);
+    assert(lanes::cancel(box,stamp) == lanes::Cancel.Draining);
+    tcp::close(handle);
+    print(stamp.lane);
+}

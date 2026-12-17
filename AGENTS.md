@@ -82,3 +82,8 @@ goose-sqlite's actual callback owner and reviewed HTTPS WebCrypto bindings.
 Move the verified ownership rules into the DD event loop with durable
 intent recovery and generation-scoped native continuations. Avoid a
 second service implementation around the disposable barriers.
+
+Keep L56's two socket leases and all seven stock mutation comparisons
+when connecting the SQLite project's compiled callback owner. Replace
+the staged command producer at that boundary. Keep delivery, worker-loss
+detection and teardown here, and keep recovery semantics in SQLite.

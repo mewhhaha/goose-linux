@@ -269,3 +269,7 @@ done
 The local replay may reuse hash-verified tool archives from build/
 and a preinstalled environment matching the workflow dependencies.
 A successful replay does not verify hosted scheduling or private jobs.
+
+[L56](SPEC.md#l56--grouped-memory-mutation-delivery-after-client-resets)
+extends the L55 command with grouped mutation recovery at four failure
+points and real disconnects before and after the SQL result is queued.

@@ -149,3 +149,8 @@ if __name__ == "__main__":
     for mode in ("normal","rollback","cancel","lost","lost-after"):
         with tempfile.TemporaryDirectory() as tmp:
             dd_dispatch.check(stage/"probe.elf",src,Path(tmp),mode)
+
+    import dd_mutations
+    for mode,cut in (("group",None),("cancel",None),("cancel","abort"),("cancel","writing"),
+                     ("cancel","frame"),("cancel","synced"),("cancel","published")):
+        dd_mutations.check(stage/"probe.elf",mode,cut)
