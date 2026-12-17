@@ -2686,3 +2686,43 @@ keys and loopback sockets. No production listener or default changes.
   continuations with no direct stream ID, cancellation after the last
   part and abrupt death with a dirty shared queue remain outside this
   guarantee. An abnormal process exit still fences the scheduler.
+
+### L80 local verification
+
+[64 matched measurements](L80.tsv) cover both profiles, including
+historical L70 errors. The build used Linux c1ad6790b9913771e04dd4d1014430eddfbd49ee
+and SQLite 80d881be842827508e49fe9587f4e00c6d9c0988. The DD, codec,
+managed registration, tool, stock oracle and L70 control digests are
+unchanged from [L78](L78.md). Rebuild with the README registered
+--persist --deployment --read-cost gate. The local run built the signed
+deployment servers and invoked the three read scripts separately on
+their hash-checked copies and the hash-checked L70 binaries. The server
+compiler trace, static ELF and startup checks passed on Linux x86-64.
+
+| Profile | Registered build seconds | DD ELF SHA256 |
+|---|---:|---|
+| -O0 | 30.121 | ae1be19bb8722719e8c0c1e74a9b5b03399848bb61da2755adf5f22ff000ba75 |
+| -O2 | 65.788 | 7c122c25520b3233ddfc4895c51ddfcb4bfa20bb438df30694b8ab4118bf29c5 |
+
+Per profile, four peer resets advanced slot 0 from instance 1 to 5.
+Each replacement read the new revision and the parent retained 28
+descriptors after each successful read. Cancellation before list
+delivery discarded the answer, joined the old isolate and allowed
+32 nonempty WALs to truncate. The separate SQLite archive's unmodified
+tests/dd_live_snapshot.py check function also verified revision 35,
+the concurrent stock view and both restarts against these executables.
+
+Warm list p50/p95 in ms with 33 frames per shard and 31 requests per
+series. The ordinary and test-only scope belong to the same binary.
+
+| Profile | Stock | Ordinary | Scoped |
+|---|---:|---:|---:|
+| -O0 | 9.313 / 10.659 | 48.337 / 104.029 | 41.172 / 63.171 |
+| -O2 | 9.277 / 10.509 | 35.860 / 128.856 | 33.097 / 39.456 |
+
+Base reads remained 917504 bytes in both direct modes. The opted-in
+scope reduced WAL reads from 5711664 to 4352064 bytes. No prefix
+survived release. These shared-host samples do not resolve the earlier
+p95 variability or establish a production throughput gain. The local
+replay covers the signed server and read paths. Hosted jobs were blocked
+by billing before execution. Extended HTTPS interruption was excluded.
