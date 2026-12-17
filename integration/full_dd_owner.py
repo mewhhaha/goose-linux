@@ -2,13 +2,12 @@
 import argparse
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
 import dd
 import full_dd
-import test_sql_owner as owner
+import sql_registration as owner
 
 
 def check(checkout, strict):
@@ -17,10 +16,7 @@ def check(checkout, strict):
         tree = full_dd.sources(work)
         elf = owner.build(work, checkout, tree)
         import dd_link
-        shutil.copytree(work/"sqlite", tree/"sqlite", dirs_exist_ok=True)
-        shutil.copy2(work/"sqlite.goose", tree)
-        shutil.copytree(dd.ROOT/"src/linux", tree/"linux")
-        dd_link.bind_guest(elf.with_suffix(".unlinked.wasm"), tree/"sqlite/host.goose")
+        expected = owner.register(work, tree, elf)
         products = work/"toolchain/linux"
         p = subprocess.run([dd.ROOT/"build.py", "--large-host", tree/"dd_server.goose"],
                            cwd=dd.ROOT, capture_output=True, timeout=300,
@@ -30,13 +26,12 @@ def check(checkout, strict):
             raise SystemExit(p.stderr[-2000:])
         with wasm.open("rb") as module:
             remaining = dd_link.imports(module)
-        expected = {n: dd_link.CATALOG_TYPES[n] for n in owner.UNBOUND}
         if remaining != expected:
             raise SystemExit(f"unexpected residual SQL imports {remaining}")
         marker = b'"env"::"dd_db_checkpoint" (FuncType { params: [I64], results: [I64] }) is not supported'
         if not p.returncode or marker not in p.stderr or (products/"dd_server.elf").exists():
             raise SystemExit(f"expected full server blocker changed {p.stderr[-1000:]!r}")
-        print("::warning::BLOCKED full DD after 14 source bindings", sorted(remaining), marker.decode())
+        print("::warning::BLOCKED full DD after 17 source bindings", sorted(remaining), marker.decode())
         if strict:
             raise SystemExit(1)
 

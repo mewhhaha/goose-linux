@@ -92,8 +92,8 @@ statement lifetime and data_version semantics in goose-sqlite.
 
 `GOOSEW_DAEMON=0 GOOSE_OPT=-O2 python3 integration/test_sql_owner.py ../goose-sqlite`
 and the -O0 equivalent use SQLite
-[9575382](https://github.com/mewhhaha/goose-sqlite/tree/957538277c44ed500fd01301995f5f1a7278fab1).
-This intentionally pins the read-only plan set. Its scripts/dd_link.py
+[727b2db](https://github.com/mewhhaha/goose-sqlite/tree/727b2db8b148f518c8053a676469252726b30d15).
+Our staged fixture removes both write opt-ins. Its scripts/dd_link.py
 supplies typed forwarding and the three memory64 address and copy
 intrinsics. It consumes this project's current pager and runner. The
 build compares the catalogs, checks provider and consumer signatures
@@ -110,13 +110,21 @@ release before process exit. The stock oracle alone mutates rows. Also
 compare main and WAL bytes around read/error calls and finish with stock
 checkpoint and integrity checks.
 
-Fourteen functions are available only for these plans. Keep writes,
-transactions, checkpoint, observer, pending, Memory pin and data-version
-paths unavailable. The eight unbound imports are enumerated by
-`UNBOUND` in the test. A newer SQLite KV writer needs a separate
-ownership and contention gate before inclusion here. Next coordinate
-observer invalidation and snapshot lifetime with the SQL owner. L23
-continues to check the original full server independently.
+The 17-function registration includes sql_observer, sql_pending_write
+and sql_version. Run DD's actual sampling, capture and release paths
+against a separate stock connection. Check rollback, overlapping pending
+writes, cancellation, external commits, underflow and token retirement.
+The guest remains read-only. No observer IDs or native addresses cross
+process boundaries.
+
+Use integration/sql_registration.py as the trusted boundary. Call
+build(work, checkout, src) to check both artifacts against the pinned
+provider and catalog. Call register(work, tree, elf) in the same staging
+process for a fresh DD tree. It returns the exact expected residual
+signatures. The sibling owns the typed forwarders, intrinsic lowering
+and SQL behavior. Linux supplies its current audited runner and pager.
+Keep the unbound set explicit and add independent behavioral checks
+before removing any entry. L23 still checks raw full DD independently.
 
 ## L37 — remaining full-server imports
 
@@ -126,17 +134,16 @@ release gate. It currently exits nonzero. The paired CI diagnostic uses
 build remains unchanged.
 
 Stage the L36 typed forwarders in DD's full prepared Scriptw tree. The
-goosew memory64 module now has eight remaining SQL imports. Verify each
+goosew memory64 module now has five remaining SQL imports. Verify each
 signature and require the first unresolved native import to be
 `env.dd_db_checkpoint(i64) -> i64`. Both profiles produced this result.
 A new blocker, a missing Wasm module or any purported complete ELF fails
-the diagnostic. The other seven SQL functions are sql_observer,
-sql_pending_write, sql_memory_pending, sql_memory_pinned,
-sql_memory_try_pin, sql_memory_unpin and sql_version.
+the diagnostic. The other four SQL functions are sql_memory_pending,
+sql_memory_pinned, sql_memory_try_pin and sql_memory_unpin.
 
 This covers declarations and binding reachability. L36's intrinsic
 lowering applies to its scoped module. The full server still needs
 address and copy lowering that handles the larger import set, the
 rest of the DD host surface, and real SQL semantics for all its queries.
-Solving a symbol mismatch alone cannot enable writes or observers.
+Solving a symbol mismatch alone cannot enable writes or Memory pins.
 Coordinate real WAL checkpoint behavior with goose-sqlite first.

@@ -15,7 +15,7 @@ long-term interface, together with the test that permits the next step.
   Run DD public routing and the poll loop with the real compiler and suspended guest. Test persistent route selection separately.
   Compare offline control snapshots across real stock DD deployment and rollback. Keep live SQL execution in goose-sqlite.
   Check full SQL imports against the actual emitted module. Profile the restored guest before optimizing its execution boundary.
-  Exercise the real Goose SQLite memory64 read owner on live stock WAL. Gate future writes and observers separately.
+  Exercise the real Goose SQLite memory64 read owner on live stock WAL. Test observer invalidation under contention. Gate future writes and Memory pins separately.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.
   Test restored native routes, socket resets mid-execution, stale generations and worker teardown. Profile cold compilation separately from warm calls.
   Keep the audited host selector shared with private negotiated-stream tests. Do not fork the native linker for codecs.

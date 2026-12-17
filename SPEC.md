@@ -1083,11 +1083,12 @@ queue to mutable address-space lifetime and is deliberately excluded.
 `GOOSE_REQUIRE_SQLITE=1` now also requires L36. The private checkout
 must contain both L25 and L36 pins. This is the synchronous DD statement
 contract with the real Goose SQLite provider, independent of L33's
-immutable backup loader. No writes or observer callbacks are enabled.
+immutable backup loader. L36 includes the serialized observer reference
+from 727b2db. SQL writes and Memory pinning remain disabled.
 
 ## L37 — full-server read-owner link diagnostic
 
 [Staged full DD link after the read bindings](SQL_ABI.md#l37--remaining-full-server-imports).
-Run both profiles. Required paired CI checks the eight remaining SQL
+Run both profiles. Required paired CI checks the five remaining SQL
 signatures and reports the expected blocked link. A release run omits
 `--check-blocker` and fails closed.

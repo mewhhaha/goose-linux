@@ -1,0 +1,69 @@
+"""Pinned same-memory DD SQL provider and shared Linux registration."""
+import io
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+import dd
+sys.path.insert(0, str(dd.ROOT / 'tests'))
+from audit import check_trace, static_elf
+
+OWNER = "727b2db8b148f518c8053a676469252726b30d15"
+UNBOUND = {"dd_db_checkpoint", "sql_memory_pending",
+           "sql_memory_pinned", "sql_memory_try_pin", "sql_memory_unpin"}
+
+
+def build(work, checkout, src):
+    data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
+                                    "tests/dd/sql_trace.goose", "vendor/dd-abi",
+                                    "scripts/dd_link.py", "scripts/dd_observer.py", "scripts/reference.sh"])
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        archive.extractall(work, filter="data")
+    catalog = dd.ROOT/"integration/sql_abi.tsv"
+    if catalog.read_bytes() != (work/"vendor/dd-abi/sql_abi.tsv").read_bytes():
+        raise ValueError("memory64 ABI mismatch")
+    # No mode of this staged consumer may opt in to SQL writes.
+    fixture = work/"tests/dd/sql_trace.goose"
+    trace = fixture.read_text()
+    if trace.count("ddsql::allow_writes = true;") != 2:
+        raise ValueError("review owner write policy")
+    fixture.write_text(trace.replace("ddsql::allow_writes = true;", ""))
+    # The sibling owns SQL, signature checks and intrinsic lowering. Supply
+    # this checkout's pager sources, tools and Linux runner to that build.
+    (work/"vendor/goose-linux").symlink_to(dd.ROOT)
+    tools = work/"toolchain/linux"
+    tools.mkdir(parents=True)
+    for path in dd.OUT.glob("*.tar.gz"):
+        (tools/path.name).symlink_to(path)
+    (work/"out").mkdir()
+    trace = work/"calls"
+    opt = os.environ.get("GOOSE_OPT","-O2")
+    assert opt in ("-O0","-O2")
+    subprocess.run(["strace","-f","-qq","-s","1024","-e","trace=execve,execveat,open,openat,openat2",
+                    "-o",trace,sys.executable,"scripts/dd_link.py",src,opt], cwd=work,
+                   env=dict(os.environ, GOOSEW_DAEMON="0"), check=True, timeout=180)
+    names = check_trace(trace)
+    elf = work/"out/dd-sql"
+    static_elf(elf)
+    sys.path.insert(0,str(work/"scripts"))
+    import dd_link
+    assert set(dd_link.CATALOG_TYPES)-dd_link.BOUND == UNBOUND
+    dd_link.check(elf.with_suffix(".unlinked.wasm"), {n: dd_link.CATALOG_TYPES[n] for n in dd_link.BOUND})
+    dd_link.check(elf.with_suffix(".wasm"), {})
+    print("SQL owner", OWNER, sorted(names), "unavailable", sorted(UNBOUND))
+    return elf
+
+
+def register(work, tree, elf):
+    """Apply the exact SQL provider validated by build() to full DD."""
+    import dd_link
+    shutil.copytree(work/"sqlite", tree/"sqlite", dirs_exist_ok=True)
+    shutil.copy2(work/"sqlite.goose", tree)
+    shutil.copytree(dd.ROOT/"src/linux", tree/"linux")
+    dd_link.bind_guest(elf.with_suffix(".unlinked.wasm"), tree/"sqlite/host.goose")
+    return {n: dd_link.CATALOG_TYPES[n] for n in UNBOUND}

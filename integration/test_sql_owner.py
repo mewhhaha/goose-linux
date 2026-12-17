@@ -1,58 +1,66 @@
 """Pair DD's actual memory64 statement calls with the read-only Goose SQLite owner."""
 from contextlib import closing
-import io
-import os
 from pathlib import Path
 import re
 import select
 import sqlite3
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 import dd
-sys.path.insert(0, str(dd.ROOT / 'tests'))
-from audit import check_trace, static_elf
-
-OWNER = "957538277c44ed500fd01301995f5f1a7278fab1"
-UNBOUND = {"dd_db_checkpoint", "sql_observer", "sql_pending_write", "sql_memory_pending",
-           "sql_memory_pinned", "sql_memory_try_pin", "sql_memory_unpin", "sql_version"}
+from sql_registration import build
 
 
-def build(work, checkout, src):
-    data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
-                                    "tests/dd/sql_trace.goose", "vendor/dd-abi",
-                                    "scripts/dd_link.py", "scripts/reference.sh"])
-    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        archive.extractall(work, filter="data")
-    catalog = dd.ROOT/"integration/sql_abi.tsv"
-    if catalog.read_bytes() != (work/"vendor/dd-abi/sql_abi.tsv").read_bytes():
-        raise ValueError("memory64 ABI mismatch")
-    # The sibling owns SQL, signature checks and intrinsic lowering. Supply
-    # this checkout's pager sources, tools and Linux runner to that build.
-    (work/"vendor/goose-linux").symlink_to(dd.ROOT)
-    tools = work/"toolchain/linux"
-    tools.mkdir(parents=True)
-    for path in dd.OUT.glob("*.tar.gz"):
-        (tools/path.name).symlink_to(path)
-    (work/"out").mkdir()
-    trace = work/"calls"
-    opt = os.environ.get("GOOSE_OPT","-O2")
-    assert opt in ("-O0","-O2")
-    subprocess.run(["strace","-f","-qq","-s","1024","-e","trace=execve,execveat,open,openat,openat2",
-                    "-o",trace,sys.executable,"scripts/dd_link.py",src,opt], cwd=work,
-                   env=dict(os.environ, GOOSEW_DAEMON="0"), check=True, timeout=180)
-    names = check_trace(trace)
-    elf = work/"out/dd-sql"
-    static_elf(elf)
-    sys.path.insert(0,str(work/"scripts"))
-    import dd_link
-    assert set(dd_link.CATALOG_TYPES)-dd_link.FLOOR == UNBOUND
-    dd_link.check(elf.with_suffix(".unlinked.wasm"), {n: dd_link.CATALOG_TYPES[n] for n in dd_link.FLOOR})
-    dd_link.check(elf.with_suffix(".wasm"), {})
-    print("SQL owner", OWNER, sorted(names), "unavailable", sorted(UNBOUND))
-    return elf
+def observer(elf, root, db):
+    path = Path(root)/"shard.db"
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, isolation_level=None)) as ref, \
+         subprocess.Popen([elf, "--allow-files", ".", "--", "disposable-observe", path.name],
+                          cwd=root, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as p:
+        def step(op, want=0):
+            p.stdin.write(op.encode()+b"\n")
+            p.stdin.flush()
+            assert select.select([p.stdout], [], [], 5)[0], op
+            actual = p.stdout.readline()
+            assert actual == f"{want}\n".encode(), (op, actual, want)
+
+        def version():
+            return ref.execute("PRAGMA data_version").fetchone()[0]
+
+        try:
+            first = version()
+            step("direct", -1)
+            step("grant", first)
+            for _ in range(32):
+                step("sample", first)
+            db.executescript("BEGIN IMMEDIATE; UPDATE state_floor SET version=0;")
+            step("token", version())
+            db.rollback()
+            step("queue")
+            step("delete")
+            step("sample", -1)
+            step("cancel")
+            step("token", -1)
+            db.execute("UPDATE state_floor SET version=4294967315")
+            step("release")
+            assert version() == first+1
+            step("token", version())
+            step("floor", 4294967315)
+            step("close")
+            step("token", -1)
+            assert all(path.name not in str(fd.readlink()) for fd in Path(f"/proc/{p.pid}/fd").iterdir())
+            assert str(path)+"-shm" not in Path(f"/proc/{p.pid}/maps").read_text()
+            step("reopen")
+            step("token", -1)
+            step("underflow")
+            step("sample", -1)
+            step("close")
+            assert p.communicate(timeout=5) == (b"", b"") and p.returncode == 0
+        finally:
+            if p.poll() is None:
+                p.kill()
+    print("DD grant, pending suppression, stock commit, close and invalidation passed")
 
 
 def verify(elf, src):
@@ -102,6 +110,7 @@ def verify(elf, src):
                 finally:
                     if p.poll() is None:
                         p.kill()
+        observer(elf, tmp, db)
         assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0,0,0)
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         print("DD floor, memory versions, stale owners, rejection and stock WAL pin passed")
