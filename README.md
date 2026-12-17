@@ -189,3 +189,7 @@ access to the pinned private sibling checkouts and the stock DD oracle.
 Run `python3 integration/test_native_event.py` for a real compiler-generated
 Scriptw guest on the DD poll loop, including stale resume, deadline and
 mixed-load checks. See L31 in SPEC.md for the opt-in scope and measurements.
+
+[Live replacement and rollback](SPEC.md#l38--live-replacement-and-rollback-on-one-dd-listener)
+use a single inherited listener with a native process per DD generation.
+The private test requires a separate stock control oracle.

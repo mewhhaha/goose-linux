@@ -37,7 +37,7 @@ def api(port, token, path, command=None):
 
 
 @contextmanager
-def stock(exe, root):
+def stock(exe, root, *, public_ready=False):
     if hashlib.sha256(exe.read_bytes()).hexdigest() != STOCK:
         raise SystemExit("unexpected stock DD oracle digest")
     token = secrets.token_hex(24)
@@ -50,13 +50,16 @@ def stock(exe, root):
             "--public-base-domain", "example.com"]
     with subprocess.Popen(args, cwd=root, env={"PATH": os.environ["PATH"], "DD_SCRIPTW_NATIVE": "0"}) as p:
         try:
-            for _ in range(160):
+            for _ in range(8000 if public_ready else 160):
                 assert p.poll() is None, "oracle exited"
                 try:
-                    api(private, token, "/readyz")
+                    if public_ready:
+                        assert read(public,"healthz") == b'{"ok":true}'
+                    else:
+                        api(private, token, "/readyz")
                     break
                 except OSError:
-                    time.sleep(.05)
+                    time.sleep(.001 if public_ready else .05)
             else:
                 raise TimeoutError("stock DD startup")
             yield public, data / "control.db", lambda path, obj: api(private, token, path, obj)

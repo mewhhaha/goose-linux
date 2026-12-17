@@ -1092,3 +1092,77 @@ from 727b2db. SQL writes and Memory pinning remain disabled.
 Run both profiles. Required paired CI checks the five remaining SQL
 signatures and reports the expected blocked link. A release run omits
 `--check-blocker` and fails closed.
+
+## L38 — live replacement and rollback on one DD listener
+
+Run the paired control oracle and candidate locally. Use the L26 pinned
+stock executable and the L25 SQLite source pin, with no other checkout
+changes. Required CI mode is `GOOSE_REQUIRE_DD_HANDOFF=1`. The default
+reports missing private inputs. The executable, ELF and compiler audit
+are the L32 native build. Only the control oracle uses stock SQLite.
+
+```sh
+export GOOSEW_DAEMON=0
+for opt in -O0 -O2; do
+    GOOSE_OPT=$opt python3 integration/test_generation.py ../goose-sqlite /path/to/stock/dd_server
+done
+```
+
+The actual stock DD control API commits deployments and rollbacks in
+a disposable data directory. Publish a consistent backup by rename in
+the native server's private directory. Do not copy SHM or sample a live
+database file. Replacing this input alone never changes serving routes.
+The staged consumer keeps DD's public poll loop, parser, routing, restore,
+compiler, validation, executor and native driver. Each generation forks
+from the same single-threaded supervisor before initializing its queues.
+Compile each immutable template once per generation. Only that generation's
+processes share it through copy-on-write. Never send a native pointer to
+another process. A shared listener replaces proxies or alternate ports.
+
+The opt-in host control descriptor is an inherited Unix seqpacket socket.
+Send one ASCII opcode and the current little-endian u64 staging serial.
+Start at zero. S consumes a serial before forking. R waits for validation,
+X aborts, A activates, J waits for prior retirement and Q shuts down.
+Reject stale serials, duplicate activation and malformed packets. The
+supervisor admits at most two generations. The replacement must initialize
+its pool before the old loop acknowledges an accept pause. Only then can
+the new loop accept. On failed arm, keep the old loop. On failed go,
+resume the paused loop. D initiates bounded drain on the private peer.
+Existing connections stay with the old loop. The drain limit shortens
+outstanding guest deadlines and closes idle sockets. A forced reap fails
+the clean-shutdown test. Validation, guest and codec children close their
+copies of both management and listener descriptors.
+
+Test six alternating real deploy/rollback transitions. Check request
+bytes across the switch, validation errors, truncated backups, a stale
+activation, a killed staged process, repeated prepared aborts, child
+reaping, listener ownership and stable descriptor and mapping counts.
+A separate infinite guest already sending a response must trap via epoch
+at the 600 ms drain deadline and leave an incomplete body. The current
+route must remain available. Three alternating fresh starts per side use
+identical backup bytes and the same public GET /healthz as readiness.
+Measure through the first decoded chunk and repeat warm. Stock readiness
+retries connection failures at 1 ms. Keep these process restart timings
+separate from deployment, backup and compilation of the host executable.
+
+**Limits.** Control persistence is an external fixture. The candidate
+does not implement DD's authenticated private listener, transaction
+publication, crash recovery after the final handoff or a complete SQL
+owner. Rollback compiles a fresh generation. Only the previously scoped
+Scriptw routes are supported. Live writes, Memory pins, full runtime
+parity, native shared-thread scheduling and additional architectures
+remain release gates. Next connect validated native generation activation
+to durable committed deployment IDs and replay on restart.
+
+Local three-start identity sample in ms. The median of sums is computed
+per trial. The JS guest emits a delayed tail after the timed prefix.
+
+| Profile | Side | Public health | Cold prefix | Launch through prefix | Warm prefix |
+|---|---|---:|---:|---:|---:|
+| -O0 | Native | 445.13 | 11.63 | 456.17 | 0.52 |
+| -O0 | Stock | 420.61 | 230.04 | 669.94 | 11.79 |
+| -O2 | Native | 324.26 | 13.84 | 337.80 | 0.54 |
+| -O2 | Stock | 413.19 | 261.93 | 801.16 | 13.24 |
+
+This small x64 sample uses a warm filesystem cache. Stock runs the full
+server. It cannot establish an SLA or full-server performance parity.
