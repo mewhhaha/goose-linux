@@ -1,35 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="298" viewBox="0 0 960 298" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="464" viewBox="0 0 960 464" role="img" aria-labelledby="title description">
 <title id="title">Default JS · Memory snapshot</title>
-<desc id="description">Default JS · Memory snapshot p95, Goose versus stock DD. Fast -O0 24.775 versus 8.295 ms. Release -O2 21.545 versus 6.838 ms.</desc>
-<rect width="960" height="298" rx="16" fill="#0b1830"/>
+<desc id="description">Default JS · Memory snapshot p95, Goose versus stock DD. -O0 · Run A 26.262 versus 8.265 ms. -O0 · Run B 20.049 versus 10.08 ms. -O2 · Run A 16.38 versus 8.294 ms. -O2 · Run B 24.402 versus 21.915 ms.</desc>
+<rect width="960" height="464" rx="16" fill="#0b1830"/>
 <g font-family="DejaVu Sans, Arial, sans-serif" fill="#f4f8ff">
 <text x="27" y="38" text-anchor="start" font-weight="700" font-size="25" fill="#f4f8ff">Default JS · Memory snapshot</text>
 <text x="28" y="66" text-anchor="start" font-weight="400" font-size="17" fill="#d1e0f6">1,000 fields   /   33 WAL frames per shard   /   Lower is better</text>
 <text x="931" y="39" text-anchor="end" font-weight="700" font-size="17" fill="#a3ff6c">Warm p95 · ms</text>
-<path d="M295.0 86 V258" stroke="#8da5c4" stroke-width="1"/>
-<text x="295.0" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">0</text>
-<path d="M427.75 86 V258" stroke="#334964" stroke-width="1"/>
-<text x="427.75" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">7</text>
-<path d="M560.5 86 V258" stroke="#334964" stroke-width="1"/>
-<text x="560.5" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">14</text>
-<path d="M693.25 86 V258" stroke="#334964" stroke-width="1"/>
-<text x="693.25" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">21</text>
-<path d="M826.0 86 V258" stroke="#334964" stroke-width="1"/>
-<text x="826.0" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">28</text>
-<text x="27" y="129" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">Fast -O0</text>
+<path d="M295.0 86 V424" stroke="#8da5c4" stroke-width="1"/>
+<text x="295.0" y="448" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">0</text>
+<path d="M427.75 86 V424" stroke="#334964" stroke-width="1"/>
+<text x="427.75" y="448" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">7</text>
+<path d="M560.5 86 V424" stroke="#334964" stroke-width="1"/>
+<text x="560.5" y="448" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">14</text>
+<path d="M693.25 86 V424" stroke="#334964" stroke-width="1"/>
+<text x="693.25" y="448" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">21</text>
+<path d="M826.0 86 V424" stroke="#334964" stroke-width="1"/>
+<text x="826.0" y="448" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">28</text>
+<text x="27" y="129" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">-O0 · Run A</text>
 <text x="278" y="113" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
-<rect x="295" y="93" width="469.84" height="24" rx="4" fill="#36e4ff"/>
-<text x="932" y="112" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">24.775</text>
+<rect x="295" y="93" width="498.04" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="112" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">26.262</text>
 <text x="278" y="145" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
-<rect x="295" y="125" width="157.309" height="24" rx="4" fill="#ffad45"/>
-<text x="932" y="144" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">8.295</text>
+<rect x="295" y="125" width="156.74" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="144" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">8.265</text>
 <path d="M27 164 H934" stroke="#30455f"/>
-<text x="27" y="212" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">Release -O2</text>
+<text x="27" y="212" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">-O0 · Run B</text>
 <text x="278" y="196" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
-<rect x="295" y="176" width="408.586" height="24" rx="4" fill="#36e4ff"/>
-<text x="932" y="195" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">21.545</text>
+<rect x="295" y="176" width="380.215" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="195" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">20.049</text>
 <text x="278" y="228" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
-<rect x="295" y="208" width="129.678" height="24" rx="4" fill="#ffad45"/>
-<text x="932" y="227" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">6.838</text>
+<rect x="295" y="208" width="191.16" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="227" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">10.08</text>
+<path d="M27 247 H934" stroke="#30455f"/>
+<text x="27" y="295" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">-O2 · Run A</text>
+<text x="278" y="279" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
+<rect x="295" y="259" width="310.635" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="278" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">16.38</text>
+<text x="278" y="311" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
+<rect x="295" y="291" width="157.29" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="310" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">8.294</text>
+<path d="M27 330 H934" stroke="#30455f"/>
+<text x="27" y="378" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">-O2 · Run B</text>
+<text x="278" y="362" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
+<rect x="295" y="342" width="462.767" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="361" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">24.402</text>
+<text x="278" y="394" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
+<rect x="295" y="374" width="415.602" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="393" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">21.915</text>
 </g>
 </svg>

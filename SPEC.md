@@ -2965,3 +2965,45 @@ columns. The server and guest use local durations, without assuming
 synchronized clock origins. The release parser improved in these trials,
 but conversion and total guest time varied. SQL and formatting code did
 not change in the text comparison. Their spread illustrates host noise.
+
+### L83 provider comparison
+
+[L83.tsv](L83.tsv) preserves both ordinary 33-frame series A and B, a
+separate one-frame series and two four-arm list trials. Reproduce with
+`8b303b8d107ab70a48c33077b1e41e5df15b1a66`. Each three-way comparison
+uses 93 warm samples per arm. Scope trials use 124. All have a live
+stock reader pinning the designated WAL, separate traces of four warm
+requests per server, matched guest requests and stock result checks.
+The CPU column records logical affinity. Each profile is independently
+paired with stock. Shared-host load and the extra arm in scope trials
+make absolute comparisons between series unreliable.
+
+* **33 frames.** `before` uses 80d881b with L82 text. `candidate` uses
+  0b59d9e with the same text. These provider revisions contain multiple
+  changes. In release the list p50 fell from 39.964 to 12.340 ms in A
+  and from 47.310 to 13.487 ms in B. Stock medians were 9.459 and
+  11.890 ms. Neither trial beat stock at p95. Each candidate list still
+  consumed the equivalent of 5711664 logical WAL bytes. Read calls fell
+  from 1554 to 126, plus 42 read-only mappings of 131072 bytes each.
+  The same change made little consistent difference to default JS.
+* **One frame.** In this separate series the release KV list won on
+  p50, p95 and throughput against stock DD, 6.864 versus 9.534 ms,
+  9.780 versus 15.005 ms and 122.04 versus 97.13 requests/s. Fast won
+  on p50 and throughput but lost on p95 at 29.939 versus 22.766 ms.
+  This case used no WAL mappings. SQLite's [paired results](https://github.com/mewhhaha/goose-sqlite/blob/26f7194c581551af34bb733bb960e7582a379db6/PERFORMANCE.md)
+  use an earlier Linux staging revision and a different provider control.
+* **Opt-in scope.** The same new provider and ELF performed 32 complete
+  scans with ten additional header checks. Count 157760 read bytes plus
+  4194304 mapped bytes per warm request. This reduces the logical span
+  by 23.8%. Fast p95 rose from 23.092 to 26.589 ms in the second trial.
+  Release p95 rose from 19.088 to 19.425 ms in the first. Keep the scope
+  off by default.
+
+Both provider builds passed the stock Memory comparisons in both
+profiles, including the above-limit rejection. Clean default workflow
+replays passed in both profiles at the Linux runtime change 59b9575.
+The subsequent 8b303b8 benchmark extensions ran separately through the
+direct build and actual DD read entry points. The default jobs omit
+private paired release gates. GitHub Actions reported billing blocked
+jobs before start. No consumer defaults, credentials or deployments
+changed.

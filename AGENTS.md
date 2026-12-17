@@ -181,3 +181,9 @@ ordinary owner path before changing I/O. Share measured base and WAL reads
 with goose-sqlite. Long term, move verified VM improvements into their
 owning consumer only with separate authorization. Keep leases local to
 synchronous operations and remove staged copies when the owner catches up.
+
+For L83 keep the one-frame series independent from the 33-frame charts.
+Include mapping spans as well as read calls when comparing providers.
+Measure guest parsing and request-local transfer separately before
+changing ownership. A provider re-pin for release still needs the full
+lifecycle and persistence gates, independently of any benchmark result.
