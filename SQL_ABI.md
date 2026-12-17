@@ -282,3 +282,8 @@ identity DD used to route the job. An ambiguous or missing receipt
 never authorizes a write retry. Grouped failures currently quarantine
 the shard. Extending the contract requires individual saved receipts
 for the exact admitted group, including rejected entries and replays.
+
+L64 uses [SQLite's existing shard API and overflow handoff](https://github.com/mewhhaha/goose-sqlite/blob/e4ea4e3967176015a63e4f3bede4fece5210f8de/LINUX_ABI.md#control-overflow-handoff).
+State opens pass the full state/shard-NN.db path under the matching
+executor_shard grant. Only the supervisor provisions a new catalog.
+The earlier SQL owner source rewrite is removed.

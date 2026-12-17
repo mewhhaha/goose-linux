@@ -31,7 +31,7 @@ fn route_commit(channel: i64, job: const SqlJob&, result: MemoryResult&, rows: u
             job.binding_len,job.key_end,job.expected);
         group.job.group_count = 1;
     }
-    if !valid_group(group.job,job.token) { return false; }
+    if !valid_group(group.job,job.token,1) { return false; }
     var hook = ddsql::Recovery {};
     if ddsql::memory_group(job.db,group,hook) != 0 { return false; }
     result = group.result;
@@ -44,12 +44,14 @@ fn route_commit(channel: i64, job: const SqlJob&, result: MemoryResult&, rows: u
 
 fn local_shard(shard: i64, writer: bool) -> i64 {
     var leaf: u8[>..] = [];
-    leaf.append("shard-");
+    leaf.append("state/shard-");
     if shard < 10 { leaf.push('0'); }
     format_int(leaf,shard);
     leaf.append(".db");
     ddsql::allow_writes = writer;
-    let db = ddsql::open(leaf[..],true);
+    ddsql::executor_shard = shard;
+    let db = ddsql::open(leaf[..]);
+    ddsql::executor_shard = -1;
     ddsql::allow_writes = false;
     return db;
 }

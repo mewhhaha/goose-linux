@@ -27,17 +27,6 @@ def install_workers(dest, src):
     from dd_observer import definition
     # Only the supervisor provisions a catalog. A queued shard always
     # resolves beneath the same preopen without mkdir or symlink following.
-    owner = dest.parent/"sqlite/sql_owner.goose"
-    code = replace(owner.read_text(), "fn open(request: const u8[:]) -> i64 {",
-                   "fn open(request: const u8[:], state_dir: bool = false) -> i64 {")
-    owner.write_text(replace(code, "        if (!provision || pager_linux::prepare_catalog", """        if state_dir {
-            let fd = linux::open_at("state",pool[i].dir.handle-1,0x30000);
-            let closed = linux::close(pool[i].dir);
-            if fd < 0 { return -1; }
-            pool[i].dir.handle = fd+1;
-            if closed != 0 { let _ = linux::close(pool[i].dir); return -1; }
-        }
-        if (!provision || pager_linux::prepare_catalog"""))
     storage = dest/"dd_storage.goose"
     scheduler = dest/"dd_scheduler.goose"
     sched = scheduler.read_text()
@@ -45,7 +34,6 @@ def install_workers(dest, src):
     projected = groups(text,sched,src)
     for name in ("commit_step","apply_staged_group","stage_nodes","group_nodes","valid_group"):
         text += "\n"+definition(projected,"fn "+name+"(")+"\n"
-    text = replace(text,"job.group_count < 2","job.group_count < 1")
     text = "import sqlite.sql_abi;\n"+text+"\n"+Path(__file__).with_name("live_memory.goose").read_text()
     text = replace(text,"""    let db = dd_db_open(path[..]);
     if db < 0 { return -1; }

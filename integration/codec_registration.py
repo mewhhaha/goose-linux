@@ -6,7 +6,7 @@ import tarfile
 
 import dd
 
-CODECS = "95ad733dc568297299f85fda188fe53e69a72ba6"
+CODECS = "b977cc48401b846c7ec8af09178c741ec7e1a21c"
 
 
 def install(work, checkout, tree):

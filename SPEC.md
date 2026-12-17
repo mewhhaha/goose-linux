@@ -2105,3 +2105,35 @@ Local concurrent build times and observed SHA256 values follow.
 | --- | ---: | --- |
 | -O0 | 26.649 | 317f1c4d117ae28a66c6759f01f7153a4296474dd0470afb08bd67d09e76fa49 |
 | -O2 | 55.015 | df380946b5425174f2a17caccd28db36c26d83b51e4871c7ffef2b3c528f45ec |
+
+## L64 — authenticated overflow deployment
+
+Use the L62 DD, HTTPS, Node and stock SQLite pins with these replacements.
+
+* goose-sqlite e4ea4e3967176015a63e4f3bede4fece5210f8de
+* goose-codecs b977cc48401b846c7ec8af09178c741ec7e1a21c
+
+Run the README `--persist --deployment` entry in both profiles. Keep
+the exact D39 deployment generator, signing, policy 7, listener and
+independent Node key oracle. The staged client checks unauthorized
+deploy, then publishes the 5610-byte source with the private token.
+Check version and key initialization, restart on the second version
+and reject a 12289-byte deployment with 503. Confirm the same key and
+version remain warm. Check unauthorized and wrong-worker rollback,
+authenticated rollback and a second cold restart. Compare the active ID
+and exact source strings against stock SQLite copies after each drain.
+Preserve L63's live Scriptw, gzip and writer loss checks on this binary.
+The ordinary deployment workflow does not run outbound or in-flight TLS
+cases. Keep separate JS transport coverage visible and outside this run.
+The earlier L62 rejection applies only to its historical owner.
+
+The selector uses SQLite's existing-only executor_shard grant during
+each state file open. Reset that grant immediately. Keep all 22 bindings
+and check both the compiler trace and static ELF. The provider's page
+and payload bounds still apply. Do not infer a universal byte limit
+from these two cases.
+
+| Profile | Cold seconds | Unchanged registered server SHA256 |
+| --- | ---: | --- |
+| -O0 | 25.988 | 897fddd2e5e38a615f5b5ac1c37e76b6aebc1c2261bcf55fdfdd5c9344e4e217 |
+| -O2 | 55.512 | e1f9524b418b8677ff368017bb4422fadec755716021b725d718c4e6df3624f5 |

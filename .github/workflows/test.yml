@@ -110,7 +110,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.3'
-      - name: Require registered DD link, SQL dispatch and instrumented JS when paired
+      - name: Require registered DD link, SQL dispatch and signed deployment when paired
         env:
           GOOSE_REQUIRE_DD_HTTPS: ${{ vars.GOOSE_REQUIRE_DD_HTTPS || '0' }}
         run: |
@@ -119,12 +119,13 @@ jobs:
           if python3 integration/full_dd_native.py . . --https . --check-blocker >link.log 2>&1; then exit 1; fi
           grep -F 'requires a successful link' link.log
           case "$GOOSE_REQUIRE_DD_HTTPS" in
-            0) echo '::notice::L54 through L63 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
+            0) echo '::notice::L54 through L64 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
             1)
               set -- "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" --https "${GOOSE_HTTPS:?private checkout required}"
               python3 integration/full_dd_native.py "$@" --sockets
               python3 integration/full_dd_native.py "$@" --callbacks
-              python3 integration/full_dd_native.py "$@" --persist --exercise-js
+              python3 integration/full_dd_native.py "$@" --persist --deployment
+              echo "::notice::D39 extended transport and TLS interruption tests NOT RUN by the ordinary gate."
               ;;
             *) exit 1 ;;
           esac

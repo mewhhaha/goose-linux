@@ -47,7 +47,7 @@ def imports(module, missing):
 def check(args):
     checkout, codecs, https = args.checkout, args.codecs, args.https
     sockets, callbacks = args.sockets, args.callbacks
-    exercise, persist = args.exercise_js, args.persist
+    exercise, persist = args.exercise_js or args.deployment, args.persist
     missing = MISSING if codecs is None else {k: v for k,v in MISSING.items() if not k.startswith("dd_encoder_")}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -108,7 +108,7 @@ def check(args):
                                 "gate", dd.ROOT/"integration/live_registered.py",server],
                                cwd=work,check=True,timeout=180)
             if exercise:
-                http_registration.exercise_js(work,server,persist=persist)
+                http_registration.exercise_js(work,server,persist=persist, deployment=args.deployment)
             assert sha256(server.read_bytes()).hexdigest() == fingerprint
             print("Unchanged registered DD server SHA256",fingerprint,flush=True)
         if sockets or callbacks:
@@ -137,10 +137,14 @@ if __name__ == "__main__":
     parser.add_argument("codecs", type=Path, nargs="?")
     parser.add_argument("--https", type=Path)
     mode = parser.add_mutually_exclusive_group()
-    parser.add_argument("--exercise-js",action="store_true")
+    fixture = parser.add_mutually_exclusive_group()
+    fixture.add_argument("--exercise-js",action="store_true")
+    fixture.add_argument("--deployment",action="store_true")
     for name in ("--sockets","--callbacks","--persist"):
         mode.add_argument(name, action="store_true")
     args = parser.parse_args()
+    if args.deployment and not args.persist:
+        parser.error("--deployment requires --persist")
     if args.https is not None and args.check_blocker:
         parser.error("the composed gate requires a successful link. Remove --check-blocker")
     if (args.https is not None or args.sockets) and args.codecs is None:

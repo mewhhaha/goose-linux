@@ -215,7 +215,7 @@ paths to include first deployment, recovery and rollback.
 
 ## Registered native DD
 
-[L59–63](SPEC.md#l63--loss-of-a-live-memory-writer)
+[L59–64](SPEC.md#l64--authenticated-overflow-deployment)
 require private histories for SQLite, codecs and HTTPS. Run on Linux
 x86-64 with Node 24.22.3 (OpenSSL 3.5.9) for the independent D39 oracle.
 
@@ -223,7 +223,7 @@ x86-64 with Node 24.22.3 (OpenSSL 3.5.9) for the independent D39 oracle.
 export GOOSEW_DAEMON=0 GOOSE_OPT=-O2
 set -- ../goose-sqlite ../goose-codecs --https ../goose-https
 python3 integration/full_dd_native.py "$@"
-python3 integration/full_dd_native.py "$@" --persist --exercise-js
+python3 integration/full_dd_native.py "$@" --persist --deployment
 python3 integration/full_dd_native.py "$@" --sockets
 python3 integration/full_dd_native.py "$@" --callbacks
 ```
@@ -231,12 +231,12 @@ python3 integration/full_dd_native.py "$@" --callbacks
 The first command requires a complete registered static ELF and checks
 its real CLI. The second uses an instrumented executable with disposable
 storage grants, authenticated deploy, public response reset and restart,
-then exercises the D39 deployed JS worker and closed HTTPS/JS cases on
-the same binary. D39 requires its 1510 and 1511-byte fixture sources to
-succeed. Its 5610-byte source needs an overflow record and must return
-503 with the first version and warm key intact. These are exact examples,
-not universal size thresholds. The other commands check separate SQL
-dispatch and compiled callback entries.
+then checks the signed D39 deployment on the same binary. It serves
+the exact 5610-byte source after restart and rolls back to the first
+1510-byte source. The separate 12289-byte request must fail with 503
+and preserve the selected version and warm key. These sizes describe
+specific fixtures. This ordinary workflow excludes TLS interruption.
+The other commands check SQL dispatch and compiled callback entries.
 
 The persisted command requires a warm authenticated replacement and
 rollback, with an old gzip response draining or resetting first. It

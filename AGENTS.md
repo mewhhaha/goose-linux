@@ -88,10 +88,10 @@ when connecting the SQLite project's compiled callback owner. Replace
 the staged command producer at that boundary. Keep delivery, worker-loss
 detection and teardown here, and keep recovery semantics in SQLite.
 
-Use L59–63 for authenticated warm rotation, deployed Memory and admitted
-JS. Preserve D39's overflow rejection and warm-key check until SQLite
-verifies overflow publication, recovery and safe rollback. Update both
-sides of that contract together. Keep the paired JS, persistence and
+Use L59–64 for authenticated warm rotation, deployed Memory and admitted
+JS. Keep L64's exact overflow history, above-limit rejection and warm-key
+checks with the same verified SQLite owner. Keep the ordinary deployment
+path separate from TLS interruption tests. Keep the paired JS, persistence and
 stock integrity checks on one unchanged static binary. Keep L63's SIGKILL cuts
 and extend live evidence checking to complete command groups. Measure
 fork and recovery costs before changing the supervision boundary.
