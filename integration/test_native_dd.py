@@ -19,14 +19,21 @@ sys.path.insert(0, str(ROOT / "tests"))
 from audit import static_elf
 
 
-def compile_and_audit(work, restart=False, *, bridge=False):
+def compile_and_audit(work, restart=False, *, bridge=False, event=False):
     if not restart:
         prepare(work)
+    if event:
+        import test_event as ev
+        fixture = work / "fixture"
+        fixture.mkdir()
+        src = ev.full_dd.sources(fixture)
+        ev.dd.install_tcp(src)
+        ev.event_loop.stage(src, ev.LOADER, native=True, uuid=True)
     trace = work / "compile.trace"
     start = time.monotonic()
     subprocess.run(["strace", "-qq", "-f", "-e", "trace=execve,execveat,open,openat,openat2",
                     "-s", "1024", "-o", trace, sys.executable, ROOT / "integration/native_build.py", work,
-                    *(["--restart"] if restart else ["--bridge"] if bridge else [])],
+                    *(["--restart"] if restart else ["--bridge"] if bridge else ["--event"] if event else [])],
                    env=dict(os.environ, GOOSEW_DAEMON="0"), timeout=300, check=True)
     seen = set()
     for line in trace.read_text().splitlines():

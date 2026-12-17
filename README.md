@@ -185,3 +185,7 @@ The [restored DD profile](https://github.com/mewhhaha/goose-codecs/blob/ea65e037
 compares the L28 snapshot change on the original DD poll loop, including
 time in guest execution, queues, encoding and poll. It needs read-only
 access to the pinned private sibling checkouts and the stock DD oracle.
+
+Run `python3 integration/test_native_event.py` for a real compiler-generated
+Scriptw guest on the DD poll loop, including stale resume, deadline and
+mixed-load checks. See L31 in SPEC.md for the opt-in scope and measurements.

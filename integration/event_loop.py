@@ -127,7 +127,7 @@ def scheduler(src, codecs):
     return s
 
 
-def stage(src, loader, codecs=None):
+def stage(src, loader, codecs=None, *, native=False, uuid=False):
     worker = (src / "dd_worker.goose").read_text()
     wasm = (src / "dd_wasm.goose").read_text()
     compiler = block(wasm, "const READABLE_JS:", "var g_pool_wasm") + block(wasm, "fn scriptw_compile(", "const DD_LOG")
@@ -135,7 +135,7 @@ def stage(src, loader, codecs=None):
     runtime += block(worker, "fn rt_push_str(", "fn rt_record_console(")
     runtime += block(worker, "fn rt_worker_active", "// --- Static asset lookup")
     runtime += block(worker, "fn scriptw_request(", "// --- Invoke a worker's fetch")
-    host = module("scriptw").interpreted(src, streams=True)
+    host = module("scriptw").worker(src, streams=True, native=native, uuid=uuid)
     server, body = loop(src)
     driver = (HERE / "event_driver.goose").read_text().replace("// DD_POLL", body)
     entry = src / "event_server.goose"

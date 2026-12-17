@@ -898,7 +898,7 @@ running export via epoch interruption, independently of the poll timeout.
 A late completion must release its resources without touching the next
 request. Join only after handles, interrupts and native code are released.
 
-Next exercise a compiler-produced module through guest::OPEN with the
+L31 below exercises a compiler-produced module through guest::OPEN with the
 four real imports fd_write, proc_exit, clock_time_get and dd.bridge_read,
 including bounded copies across every suspend. Bind them to a checked,
 Goose-owned host callback interface, then run the L24 and C32 guest
@@ -926,3 +926,70 @@ with no concurrent server launch on other threads. The prctl binding
 uses Python ctypes only in the test supervisor. It adds no imports to
 the candidate, whose separate traced build and ELF checks are unchanged.
 The supervisor cannot recover processes already adopted by PID 1.
+
+## L31 — native Scriptw on the original DD public poll loop
+
+Run the following on Linux x86-64 with the L24 and L29 prerequisites.
+
+```sh
+for opt in -O0 -O2; do
+  GOOSEW_DAEMON=0 GOOSE_OPT=$opt python3 integration/test_native_event.py || exit 1
+done
+```
+
+The unmodified DD Scriptw compiler at the L24 pins produces a guest
+from the same JS on both paths. The staged native server uses wtime
+b7bbde58, the L16 trusted linker and the original guest driver. Its
+private linker's trusted input limit is 16 million instructions for
+the combined host. The guest keeps DD's untrusted limits. The direct
+build trace requires goosew and wtime-aot, rejects C tools and inputs,
+and checks the resulting static ELF. A worker can only open compiler
+output with a single memory, four validated imports, no start or imported
+tags, and a dd_bridge tag. Failure cannot select the interpreter.
+
+Each of two worker processes owns the entire native module, store,
+stack and snapshot. No peer handle, function pointer or executable
+memory enters the queue. Register the four imports as numbered events
+with a null callback. A call into the ordinary callback mechanism fails.
+DD's script_native_call and script_host service fd_write, clock_time_get
+and dd.bridge_read using the real JS console, timer and crypto.randomUUID
+paths. DD catches JS exceptions, so a separate independently assembled
+negative module calls proc_exit(13) via the same native dispatch and
+must get a host error. It also checks an out-of-range read and write.
+The driver tests verify actual executable mapping teardown separately in L29.
+
+Each submission consumes one monotonic lane sequence. A completion must
+match the unique unanswered submission. A resume must also identify the
+currently parked event. The stamp survives cold module assembly and
+never wraps. The test injects stale completions, wrong predecessor
+resumes and duplicates while a real stream suspends five times. DD's
+deadline branch sets an aligned interrupt word per lane in the inherited
+scheduler mapping. Only the poll loop writes it. Clear it before the
+next submission after the previous result was acknowledged. The address
+remains stable across instance replacement. The x64 guest epoch poll
+must return 0x7fff0002, send HTTP 504 and then serve a fresh stream and
+UUID on the same lane. The explicit probe argument raises only that
+test's fuel allowance to distinguish epoch interruption from fuel
+exhaustion. It leaves the deadline in force. The ordinary comparison
+retains normal fuel. The test also repeats L24 socket and L30 abort checks.
+
+For the comparison, each side serves 86 requests. Discard one warm-up
+round and retain 20 rounds of two 256 KiB streams and two small fetches.
+One client holds a 2 KiB receive window after its first byte. Require
+the other fetch to finish before draining. Reset the second bulk request
+and fetch again immediately. Verify every byte, cancellations, normal
+joins, one open and close per native lane, and bounded socket remainder.
+
+Local sample on two shared CPUs, p95 milliseconds, native / interpreted.
+
+| Profile | Small request during hold | Small request after reset | Bulk including hold |
+|---|---:|---:|---:|
+| -O0 | 9.55 / 343.34 | 0.84 / 32.95 | 17.05 / 571.70 |
+| -O2 | 12.10 / 340.27 | 10.80 / 34.58 | 18.85 / 552.20 |
+
+These short, sequential runs have different runtime pins. They measure
+the entire staged path, with a single permit and identity responses.
+The native lane remains a process and owns its stack while parked.
+Production still needs the same dispatch lifetime under shared scheduling,
+interruption on disconnect during CPU work, live storage and the full
+HTTP/control path. L27's SQL gate remains unchanged.

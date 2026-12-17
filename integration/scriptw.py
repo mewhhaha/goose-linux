@@ -1,9 +1,15 @@
-"""Select DD's interpreted Scriptw path in a disposable pinned source tree."""
+"""Select DD's Scriptw worker path in a disposable pinned source tree."""
 import runpy
 from pathlib import Path
 
 
 def interpreted(src, *, streams=False):
+    return worker(src, streams=streams)
+
+
+def worker(src, *, streams, native=False, uuid=False):
+    if native and not streams:
+        raise ValueError("native driver requires the streaming protocol")
     host = (src / "scriptw/host.goose").read_text()
     storage = (src / "scriptw/storage.goose").read_text()
 
@@ -23,19 +29,26 @@ def interpreted(src, *, streams=False):
     # submit/shutdown path. The streaming build also retains timer and stream suspension.
     cut("// Native lanes", "import std;")
     cut("import scriptw.storage;", "import binary;")
-    cut("import dd_crypto;", "import os;")
+    cut("import dd_crypto;", "import os;", "import dd_crypto;\n" if uuid else "")
     cut("import runtime.notify;", "import runtime.executor;")
     cut("extern fn dd_guest_interrupt", "root struct ScriptIO",
         storage[storage.index("struct StorageToken"):storage.index("fn remember_row")] +
         storage[storage.index("struct KvEntry"):storage.index("fn remember_kv")])
-    cut("    if io.native == 0 { return wrt::mem_read_slice", "fn script_write",
-        "    return wrt::mem_read_slice(s,0,pos,len,dst);\n}\n\n")
-    cut("    if io.native == 0 { return wrt::mem_write_slice", "fn script_host",
-        "    return wrt::mem_write_slice(s,0,pos,src);\n}\n\n")
-    cut("// A native yield", "fn script_call")
-    cut("    if io.native != 0 {\n        let op", "    let ex, found")
+    if not native:
+        cut("    if io.native == 0 { return wrt::mem_read_slice", "fn script_write",
+            "    return wrt::mem_read_slice(s,0,pos,len,dst);\n}\n\n")
+        cut("    if io.native == 0 { return wrt::mem_write_slice", "fn script_host",
+            "    return wrt::mem_write_slice(s,0,pos,src);\n}\n\n")
+        cut("// A native yield", "fn script_call")
+        cut("    if io.native != 0 {\n        let op", "    let ex, found")
     if streams:
-        cut("    if op == 5 {", "        var buf: u8[>..] = [];", """
+        if uuid:
+            change("    if op == 5 {", """    if op != 0 && op != 5 && op != SCRIPTW_STREAM_START && op != SCRIPTW_STREAM_CHUNK {
+        return wrt::host_error("unsupported operation");
+    }
+    if op == 5 {""")
+        else:
+            cut("    if op == 5 {", "        var buf: u8[>..] = [];", """
     if op != 0 && op != SCRIPTW_STREAM_START && op != SCRIPTW_STREAM_CHUNK {
         return wrt::host_error("unsupported operation");
     }
@@ -45,7 +58,8 @@ def interpreted(src, *, streams=False):
             '        if buf.len > 49152 { return wrt::host_error("stream packet too large"); }\n        {\n')
         change("script_publish(lane,op,0,0,transfer,buf", "script_publish(lane,op,0,0,StorageToken {},buf")
         cut("            io.scheduled_read = lane !=", "            io.reply.append(reply.data);")
-        cut("    if io.native != 0 { return script_native_call", "    s.stack.push(wtype::val_i32(status")
+        if not native:
+            cut("    if io.native != 0 { return script_native_call", "    s.stack.push(wtype::val_i32(status")
         change("    script_publish(lane,op,io.local_reads", """    if out.len+io.logs.len+io.errors.len > MODULE_PART {
         script_publish(lane,-1,0,0,StorageToken {},"result packet too large","","");
         return;
@@ -56,17 +70,21 @@ def interpreted(src, *, streams=False):
         host += (Path(__file__).parent / "module_packets.goose").read_text()
     else:
         cut("fn script_resume", "// Modes 0/1")
-    cut("        if io.native != 0 {\n            s.fuel_remaining", "            wrt::store_init", "        {\n")
-    cut("            if io.native != 0 {\n                if dd_guest_step", "if s.mems[0].is_flat0", "            ")
+    if not native:
+        cut("        if io.native != 0 {\n            s.fuel_remaining", "            wrt::store_init", "        {\n")
+        cut("            if io.native != 0 {\n                if dd_guest_step", "if s.mems[0].is_flat0", "            ")
+    else:
+        cut("            wrt::store_init(s,eng);", "        let empty: wtype::Value", "            assert(false);\n        }\n")
     cut("        if resume {", "            let size: wtype", "        assert(!resume);\n        {\n")
     if not streams:
         cut("        while r.kind == wrt::OutcomeKind.Suspended", "        if r.kind != wrt::OutcomeKind.Returned")
-    cut("if script_state(eng,s,io,2)", "budget = eng.config.limits.fuel", "if script_state(eng,s,io,2) {\n                    ")
-    cut("            } else if io.native != 0", "            } else if s.mems")
-    if streams:
-        cut("            } else if s.mems[0].is_flat0 && image.len", "            return wtype::err_ok();",
-            "            } else if !restore_private_image(s,image[..]) { budget = 0; }\n")
-        host += (Path(__file__).parent / "restore_dense.goose").read_text()
+    if not native:
+        cut("if script_state(eng,s,io,2)", "budget = eng.config.limits.fuel", "if script_state(eng,s,io,2) {\n                    ")
+        cut("            } else if io.native != 0", "            } else if s.mems")
+        if streams:
+            cut("            } else if s.mems[0].is_flat0 && image.len", "            return wtype::err_ok();",
+                "            } else if !restore_private_image(s,image[..]) { budget = 0; }\n")
+            host += (Path(__file__).parent / "restore_dense.goose").read_text()
     change("if entry.native != 0 { dd_guest_close(entry.native); }", "assert(entry.native == 0);")
     cut("    var mode: u8[>..] = [];", "    script_cache.tick += 1;",
         "    let native: i64 = 0;\n    let tag: u64 = 0;\n")
@@ -77,7 +95,7 @@ def interpreted(src, *, streams=False):
     change("if native != 0 { dd_guest_close(native); }", "assert(native == 0);")
     cut("    if core >= 0 {", "        if script_threads[lane] < 0",
         "    assert(core < 0);\n    {\n")
-    if "dd_guest_" in host:
+    if not native and "dd_guest_" in host:
         raise ValueError("unexpected native bridge")
     return host
 

@@ -78,7 +78,7 @@ def adapt(src, tree, restart):
         (dest / filename).write_text(text)
 
 
-def compile_host(work, restart, bridge=False):
+def compile_host(work, restart, bridge=False, event=False):
     dd = work / ("dd-"+REV)
     build.unpack(work)
     source = OUT / (SHA + ".tar.gz")
@@ -96,6 +96,10 @@ def compile_host(work, restart, bridge=False):
             (f"wtime-{WT}/src/", f"wtime-{WT}/scripts/"))], filter="data")
     tree = work / ("wtime-"+WT)
     adapt(dd / "src", tree, restart)
+    if event:
+        import native_event
+        build.install_runner_bindings(tree)
+        native_event.install(tree, work / "fixture/server")
     if bridge:
         from native_bridge import entry
         (tree / "src/guest/dd_host.goose").write_text(entry())
@@ -111,7 +115,7 @@ def compile_host(work, restart, bridge=False):
                 "--cache-dir", str(cache), build.OPT, "-o", str(work/name)]
 
     w.build_linux_host(goosew, flags("native.wasm", 4194304), "guest/dd_host.goose")
-    w.build_goose(goosew, "src/c_api_link.goose", flags("linker.wasm", w.AOT_PAGES))
+    w.build_goose(goosew, "src/c_api_link.goose", flags("linker.wasm", 4194304 if event else w.AOT_PAGES))
     linker = work / "linker"
     subprocess.run([work / "wtime-aot", work / "linker.wasm", "--backend", "x64", "-o", linker], check=True)
     linker.chmod(0o700)
@@ -124,6 +128,6 @@ def compile_host(work, restart, bridge=False):
 if __name__ == "__main__":
     if build.OPT not in ("-O0", "-O2") or os.getenv("GOOSEW_DAEMON") != "0":
         raise SystemExit("use test_native_dd.py")
-    if sys.argv[2:] not in ([], ["--restart"], ["--bridge"]):
+    if sys.argv[2:] not in ([], ["--restart"], ["--bridge"], ["--event"]):
         raise SystemExit("unknown native fixture")
-    compile_host(Path(sys.argv[1]).resolve(), sys.argv[2:] == ["--restart"], sys.argv[2:] == ["--bridge"])
+    compile_host(Path(sys.argv[1]).resolve(), sys.argv[2:] == ["--restart"], sys.argv[2:] == ["--bridge"], sys.argv[2:] == ["--event"])

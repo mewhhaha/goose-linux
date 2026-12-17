@@ -108,8 +108,8 @@ def drain_group(p):
 
 
 @contextmanager
-def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None, reaped=None):
-    command = [elf, *(["--allow-files", ".", "--"] if cwd else []), str(count), str(deadline)]
+def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None, reaped=None, extra=()):
+    command = [elf, *(["--allow-files", ".", "--"] if cwd else []), str(count), str(deadline), *extra]
     with adopt_orphans(), subprocess.Popen(command, cwd=cwd, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, stderr=stderr,
                                             start_new_session=True) as p:
