@@ -195,3 +195,23 @@ the disposable-storage entry together with its entire function before
 building the read and control selectors. Reject capability count drift.
 No L40 or worker path can inherit the combined storage grants. The DD
 cache and shard provisioning tests belong to the SQLite project.
+
+## L52 owner handoff to SQLite
+
+In the registered probe only, integration/registry.py changes the
+storage of the three 34-slot arrays in b7a3c7b. Goose serializes all
+reachable globals at spawn. The empty fixed registry alone exceeds the
+256 KiB startup limit. Keep pool, writes and results initially empty.
+On first access to a new slot, append one of each during open before
+borrowing any field. Keep LIMIT at 34 and search initialized slots only
+for database and statement IDs. No change to the SQL plan, ABI, pager,
+write grants or the separately built SQLite tool. Never fork a storage
+worker from a parent with open registry entries. Prefer a sibling-owned
+lazy registry once it has equivalent lifecycle and contention coverage.
+
+The owner opens after spawn. The scheduler sends copied SqlJob bytes
+with db zero and the four-part Ticket. A Delivery returns SqlDone with
+the same ticket, a sampled version and an abort discriminator. The
+observer, pin and active lease stay inside the process. Never infer
+multi-shard commit, isolation across a concurrent writer during a batch,
+or post-sync reconciliation from this read-only test.

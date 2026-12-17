@@ -67,3 +67,21 @@ ciphertext, exact output size and verified decryption before release.
 Reject invalid inputs and wipe temporary unauthenticated output.
 TLS record helpers alone do not establish DD's algorithm and tag
 coverage. No EVP or curl fallback is linked.
+
+## Joint ownership with goose-https
+
+[HTTPS D27](https://github.com/mewhhaha/goose-https/blob/6d0edcd1cd9a41ae5496d13fb62e2dd403cea5c2/DD_ABI.md)
+cross-checks this table at Linux 15dd7e9. HTTPS owns the typed outbound
+adapter and trust review. Linux owns spawn, per-slot wakeups, retirement
+and the full link. Stage the reviewed adapter in the disposable tree
+before full_guest.install. Verify six HTTP removals separately from the
+five EVP failures. Require a live scheduler receipt, cancellation in a
+blocked transfer, stale-slot rejection, worker close and join. Keep
+the managed 61,440-byte reply bound. Do not expand egress, use test
+trust roots outside fixtures or assume managed HTTPS covers curl parity.
+
+The WebCrypto provider remains separate. In addition to the native ABI
+above, the DD wrapper restricts GCM tags to 4, 8 and 12–16 bytes and
+derived outputs to 1 through 1,048,576 bytes. HKDF rejects SHA-1 and
+outputs over 255 digest lengths. Require independent negative and
+known-answer tests before introducing a binding.

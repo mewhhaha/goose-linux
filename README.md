@@ -218,3 +218,7 @@ uses the same owner in a compiled Scriptw probe and the actual server
 build. Run `python3 integration/full_dd_native.py ../goose-sqlite ../goose-codecs`
 for the strict gate. It currently blocks on [11 HTTP and crypto](HOST_ABI.md)
 imports before producing a server ELF.
+
+[L52](SPEC.md#l52--stamped-sql-batches-and-memory-cancellation)
+tests read-only batched KV dispatch and Memory lease cancellation
+inside a separate storage process with the same command.

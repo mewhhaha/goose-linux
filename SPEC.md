@@ -1580,3 +1580,33 @@ preparation. Optimized full host validation exceeded the 10M work
 default. Only the temporary DD build linker gets 16M checks matching
 its 16M instruction ceiling. All validation still runs. Guest engines
 and upstream sources are unchanged.
+
+## L52 — stamped SQL batches and Memory cancellation
+
+Run both L51 commands. The guest-only control also exercises this probe.
+Use the same pins and read-only owner. See SQL_ABI.md for the narrowly
+staged registry layout. No queue or startup cap changes.
+
+* Spawn a single shard-zero owner after starting the native core. Select
+  the execution body directly from DD sql_worker. Use real SqlJob,
+  SqlDone, sql_batch_add, db_batch, sql_batch_next and Memory operations.
+  Reject write, nonzero handle and oversized submissions. Limit each
+  direction to eight messages and each data field to 49,152 bytes.
+* Resume an actual suspended KV guest with the hit from a hit/miss
+  pair. Require no partial output on malformed second framing. Leave
+  another batch queued across an expired deadline. Reuse the lane,
+  update the WAL from stock, discard the obsolete delivery and verify
+  the post-commit value. Keep the registry and observer process-local.
+* Alternate 16 Memory point pins and optimistic update snapshots at
+  version 42. Deny a competing read, each wrong ticket field and
+  duplicate release. Exercise real DD abort and pending-before-unpin
+  ordering, then cancel two more jobs before consuming their snapshots.
+  Distinguish abort acknowledgements from earlier data. Require owner
+  close, stale observer failure, zero surviving children, unchanged
+  stock Memory rows, WAL truncate and stock integrity.
+* Both direct profiles passed locally. The snapshot lease is optimistic.
+  No SQL write transaction is held during a callback. This tests the
+  Memory job protocol separately from the native KV guest. The full
+  scheduler still needs a per-shard, multi-request dispatcher, response
+  demultiplexing, cancellation on connection loss and crash reconciliation.
+  L51's 11 unresolved imports remain. No full server ELF was emitted.

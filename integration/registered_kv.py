@@ -20,6 +20,8 @@ def run(stage, src):
             create, = re.findall('"('+"CREATE TABLE IF NOT EXISTS "+table+' [^"]+)"', ddl)
             db.execute(create)
         db.execute("INSERT INTO state_floor VALUES(1,100)")
+        db.execute("INSERT INTO memory_meta VALUES('fixture','M','entity2',42,1)")
+        db.execute("INSERT INTO memory_state VALUES('fixture','M','entity2','item',?,'text',0,42)", (b"record",))
         db.executemany("INSERT INTO worker_kv VALUES(?,?,?,?,'text',0,1)",
                        [("fixture","KV","hello",b"before"), ("other","KV","hello",b"wrong-worker"),
                         ("fixture","other","hello",b"wrong-binding"), ("fixture","KV","other",b"wrong-key")])
@@ -55,9 +57,11 @@ def run(stage, src):
             out = prefix+wire[5:]
             print("DD encoder owner, fragmented input, incremental gzip and validated trailer")
         assert (joined, proc.returncode, out, err) == (0, 0, b"after-commit\nregistered core 32 replies\n", b""), (joined, proc.returncode, out, err)
+        assert db.execute("SELECT max_version FROM memory_meta").fetchall() == [(42,)]
+        assert db.execute("SELECT version,value FROM memory_state").fetchall() == [(42,b"record")]
         assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0,0,0)
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-    print("registered core 32 replies, live KV suspension and resume, no remaining children")
+    print("registered core 32 replies, batched KV resume, Memory pin and update cancellation, no remaining children")
 
 
 if __name__ == "__main__":

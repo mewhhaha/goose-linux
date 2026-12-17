@@ -60,3 +60,9 @@ Follow HOST_ABI.md for L51. Keep the strict gate closed through the
 outbound and WebCrypto handoffs. Next route real batched state reads and
 Memory cancellation to a storage owner, then use that same protocol in
 the scheduler. Never copy a local database or statement token into a job.
+
+Keep L52's per-process lazy registry and stamped replies. Next exercise
+Memory through compiled callbacks and preserve cancellation across
+disconnect. Extend to concurrent shard owners only with exact reply
+demultiplexing. Coordinate registry changes with goose-sqlite. Follow
+HTTPS D27 for managed transport. Keep WebCrypto independently gated.
