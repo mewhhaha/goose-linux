@@ -60,7 +60,7 @@ def check(args):
             codec_registration.install(work, codecs, tree)
         if https is not None:
             import http_registration
-            http_registration.install(work, https, tree, exercise)
+            http_registration.install(work, https, tree, exercise, extended=args.exercise_js)
             missing = {k: v for k,v in missing.items() if not k.startswith("http_")}
             if len(missing) != 5 or not all(k.startswith("evp_") for k in missing):
                 raise ValueError("review WebCrypto inventory")

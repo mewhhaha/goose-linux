@@ -42,14 +42,25 @@ fn resolve_put(shard: i64) -> bool {
     }
     let id = local_shard(shard,false);
     if id <= 0 { return false; }
+    // Pin and release the owner before constructing receipt views. Closing
+    // the reader can resize shared SQL result storage on this toolchain.
+    var image: u8[>..] = [];
+    let exact = ddsql::evidence_image(id,image);
+    if ddsql::owner(id) >= 0 { dd_db_close(id); }
+    if !exact { return false; }
+    let db,err = sqlite::parse_header(image[..],true);
+    if err.len != 0 || !sqlite::shard_layout(db) { return false; }
+    let floor = sqlite::persisted_floor(db);
+    var version = 0;
+    var value: u8[>..] = [];
+    var encoding: u8[>..] = [];
     let key = sqlite::Key { old.bytes[..old.worker],old.bytes[old.worker..old.binding],
                             old.bytes[old.binding..old.key] };
     let prior = ddsql::Revision { old.version,old.version,old.bytes[old.key..],"text" };
     let published = ddsql::Revision { proposed.version,proposed.version,proposed.bytes[proposed.key..],"text" };
-    let evidence = ddsql::reconcile(id,key,prior,published);
-    if ddsql::owner(id) >= 0 { dd_db_close(id); }
-    if evidence == ddsql::Evidence.Prior { return true; }
-    if evidence != ddsql::Evidence.Published { return false; }
+    if sqlite::read_kv(db,key,value,encoding,version) != 1 { return false; }
+    if ddsql::matches(prior,floor,version,value[..],encoding[..]) { return true; }
+    if !ddsql::matches(published,floor,version,value[..],encoding[..]) { return false; }
     g_storage.shard_versions[shard] = proposed.version;
     g_storage.committed_commands++;
     confirm_put(shard);

@@ -2310,3 +2310,37 @@ the same registered server as the L67 and L68 checks. Concurrent
 traced cold native builds took 27.426 s (-O0) and 64.869 s (-O2) on
 this Linux x86-64 host. Use the unchanged server SHA256 printed by the
 gate to compare fresh builds. Timings exclude SQL owner preparation.
+
+## L70 — ordinary registered DD with pinned providers
+
+Run the README registered commands with the private histories. The ordinary
+gate exports these exact revisions with git archive. It runs the stock
+reader on a disposable copy. No sibling client edits or patched checkouts
+are prerequisites.
+
+| Provider | Registered revision |
+|---|---|
+| SQLite | e5d4d93e626390bf9604f33c00cb487ad1bab6ce |
+| Encoders | eda743b860182a4c4433940cc51680aa1b00bca0 |
+| HTTP and WebCrypto | 5e8e85621f8328757f691698e4cc4079d33e3c1e |
+
+The Linux-owned ordinary_deployment.py signs the allowed fixture digests,
+including the 5610-byte deployment and the separate 12289-byte negative
+control. Require 401 on wrong credentials, 400 for unsigned source,
+503 above the tested storage bound, 404 for a mismatched rollback worker,
+unchanged warm key on rejection, fresh key on activation and restart,
+and exact stock active/history rows after each drain. Compare local JS
+key behavior with Node 24.22.3. Reuse the persistent executable throughout.
+This does not exercise an external connection or test TLS interruption.
+
+For L69 the new SQL owner may shrink its shared result arena on close.
+Goose rejects receipt views borrowed across that operation. Capture an
+exact snapshot with the provider's evidence_image first, close the reader,
+then call its layout, floor, read_kv and matches primitives. Require
+version and floor to agree with the saved consecutive text revisions.
+Keep the unknown and intervening-write quarantine tests mandatory.
+
+Release still requires full SQL and storage-limit coverage, independent
+provider review, actual production policy and capability provisioning,
+and an uninstrumented live scheduler with equivalent recovery and drain
+semantics. The registered executable uses test grants and startup barriers.

@@ -125,3 +125,8 @@ Keep L69's stock conflict and unknown-write controls. Next exercise
 four-lane saturation with concurrent shard loss. For additional KV
 shapes agree on SQLite-owned evidence and preserve explicit storage
 failure on unknown reads. Never turn an unavailable read into a miss.
+
+Keep L70 on exact archived revisions. Exercise ordinary deployments
+through the providers' admission APIs from the Linux-owned client.
+Retain negative controls for authority and storage separately. On a
+provider update run the paired workflow and record the actual revisions.

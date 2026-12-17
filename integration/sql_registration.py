@@ -12,7 +12,7 @@ import dd
 sys.path.insert(0, str(dd.ROOT / 'tests'))
 from audit import check_trace, static_elf
 
-OWNER = "e4ea4e3967176015a63e4f3bede4fece5210f8de"
+OWNER = "e5d4d93e626390bf9604f33c00cb487ad1bab6ce"
 
 
 def build(work, checkout, src, *, control=False):

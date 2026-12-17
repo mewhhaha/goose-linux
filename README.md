@@ -231,7 +231,7 @@ python3 integration/full_dd_native.py "$@" --callbacks
 The first command requires a complete registered static ELF and checks
 its real CLI. The second uses an instrumented executable with disposable
 storage grants, authenticated deploy, public response reset and restart,
-then checks the signed D39 deployment on the same binary. It serves
+then checks the signed L70 deployment on the same binary. It serves
 the exact 5610-byte source after restart and rolls back to the first
 1510-byte source. The separate 12289-byte request must fail with 503
 and preserve the selected version and warm key. These sizes describe
@@ -255,6 +255,9 @@ continue on the active version. Trust and storage grants are
 fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`
 only for that control or the SQL-only case.
+
+See L70 in SPEC.md for current provider pins. The Linux-owned ordinary
+deployment client consumes the signed provider APIs from those archives.
 
 ### Clean local workflow replay
 
