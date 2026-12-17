@@ -140,3 +140,10 @@ the original provider tuple as the matched control on pin refreshes.
 Compare end-to-end base and WAL costs separately. Long term, require
 bounded admission, liveness and an independently recoverable owner for
 every queue before removing the process-worker restrictions.
+
+For L73 retain the L70 tuple as control, validate stock results before
+reading timings, and keep trace and latency runs separate. Preserve the
+one-frame and pinned 33-frame fixtures. Coordinate the compact layout
+and default JS snapshot gaps with the SQLite owner. Any future reduction
+in WAL scans must preserve generation validation, end marks and revision
+ownership. Never trade read consistency for a timing or byte budget.

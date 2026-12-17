@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,7 +45,12 @@ def imports(module, missing):
         raise ValueError(("missing imports", expected))
 
 
-def check(args):
+# Keep the exact L70 control in sql_registration. The ordinary paired
+# server uses the indexed owner. Historical negative controls stay pinned.
+INDEXED = "5ab7253a885fa558ccffdbe3e0266fe5be3ace5f"
+
+
+def check(args, revision, save=None):
     checkout, codecs, https = args.checkout, args.codecs, args.https
     sockets, callbacks = args.sockets, args.callbacks
     exercise, persist = args.exercise_js or args.deployment, args.persist
@@ -52,7 +58,7 @@ def check(args):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tree = full_dd.sources(work)
-        elf = owner.build(work, checkout, tree)
+        elf = owner.build(work, checkout, tree, revision=revision)
         owner.register(work, tree, elf)
         dd.bind_server_platform(tree)
         if codecs is not None:
@@ -112,9 +118,16 @@ def check(args):
                 http_registration.exercise_js(work,server,persist=persist, deployment=args.deployment)
             assert sha256(server.read_bytes()).hexdigest() == fingerprint
             print("Unchanged registered DD server SHA256",fingerprint,flush=True)
+            if save:
+                shutil.copy2(server,save/revision)
+                assert sha256((save/revision).read_bytes()).hexdigest() == fingerprint
+                if revision == INDEXED:
+                    subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -uB "$@"',
+                                    "reads",dd.ROOT/"integration/read_cost.py",args.read_cost.resolve(),
+                                    save/owner.OWNER,save/INDEXED],cwd=work,check=True,timeout=480)
         if sockets or callbacks:
             import group_oracle
-            group_oracle.prepare(work, checkout, owner.OWNER)
+            group_oracle.prepare(work, checkout, revision)
         test = "test_shard_sockets.py" if sockets else "registered_kv.py"
         if callbacks:
             test = "test_callbacks.py"
@@ -135,6 +148,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--check-blocker", action="store_true")
+    parser.add_argument("--read-cost",type=Path,metavar="STOCK_DD")
     parser.add_argument("codecs", type=Path, nargs="?")
     parser.add_argument("--https", type=Path)
     mode = parser.add_mutually_exclusive_group()
@@ -158,4 +172,16 @@ if __name__ == "__main__":
         print("::notice::L51 encoder registration NOT RUN. Guest-only negative control.")
     if args.https is None:
         print("::notice::Managed HTTP registration NOT RUN. Use --https for the composed gate.")
-    check(args)
+    if args.read_cost:
+        if not args.deployment:
+            parser.error("--read-cost requires --persist --deployment")
+        from test_handoff import STOCK
+        if sha256(args.read_cost.read_bytes()).hexdigest() != STOCK:
+            parser.error("unexpected stock DD digest")
+        with tempfile.TemporaryDirectory() as tmp:
+            for pin in (owner.OWNER,INDEXED):
+                check(args,pin,Path(tmp))
+    else:
+        if args.deployment:
+            print("::notice::L73 matched stock read cost NOT RUN. Supply --read-cost STOCK_DD.")
+        check(args,INDEXED if args.https and not args.exercise_js else owner.OWNER)

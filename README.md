@@ -257,8 +257,24 @@ fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`
 only for that control or the SQL-only case.
 
-See L70 in SPEC.md for current provider pins. The Linux-owned ordinary
+See L73 in SPEC.md for current provider pins and L70 for the control. The Linux-owned ordinary
 deployment client consumes the signed provider APIs from those archives.
+
+### Matched DD read costs
+
+Add `--read-cost /absolute/path/to/stock/dd_server` to the registered
+`--persist --deployment` command. The stock executable must match the
+digest in integration/test_handoff.py. This rebuilds both L70 and L73,
+checks each unchanged signed server and runs the disposable local
+#83 and #84 read fixtures. Run each direct profile. The test reports
+p50 and p95 separately from traced base and WAL reads. Read the HTTP
+status first. Timings for the explicit 500 controls measure only errors.
+
+To require this test in the registered workflow set
+`GOOSE_REQUIRE_DD_HTTPS=1` and `GOOSE_REQUIRE_DD_READS=1` with
+`GOOSE_STOCK_DD` and the three existing private history paths.
+No additional repository scopes are needed. There is no remote service
+or Fly dependency.
 
 ### Clean local workflow replay
 

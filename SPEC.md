@@ -2418,3 +2418,125 @@ external writes, or loss of the main process. Separate release gates remain
 for those cases, full SQL semantics, production authority, independent
 review, and deployment. Healthy keep-alive does not imply uninterrupted
 storage access. No other platform is qualified by this test.
+
+## L73 — DD late cursor and large Memory reads
+
+Ordinary full registration now uses goose-sqlite
+5ab7253a885fa558ccffdbe3e0266fe5be3ace5f. Keep the DD, codec and HTTP
+archives fixed at the L70 tuple. With the README read-cost flag, use the
+same Linux checkout to build and exercise both L70 and this indexed
+revision through signed deployment, negative controls, persistent
+worker recovery and the no-C audit. Check the SHA256 of each server
+copy before use. No edits to the sibling archives or consumer checkouts.
+
+The independent DD oracle is the L26 stock executable (SHA256
+38ab9ebcaff9c8696d4026b0a59167ed4518f2dcd498faa689808e5cb3a86179)
+with DD_SCRIPTW_NATIVE=0. It creates the deployed catalog and empty
+shard schema through actual HTTP. Use SQLite 3.46.1 to seed disposable
+copies. Compare real public HTTP requests against that oracle. It uses
+the interpreter for Scriptw, so the reference timings do not isolate
+SQLite CPU or predict native stock throughput. Only the two Goose
+servers are direct goosew to wtime-aot builds.
+
+* [DD #83](https://github.com/mewhhaha/dd/issues/83) uses default JS
+  KV.list on 100000 keys routed across all 32 shards with tombstones.
+  Require the next ten live keys and decoded 151-byte text values after
+  k090000, with prefix k. Empty cursor semantics are outside this case.
+* [DD #84](https://github.com/mewhhaha/dd/issues/84) uses one read
+  callback on entity 73 with 1000 fields. Alternate k1000 and k0999,
+  checking every 151-byte result. The Scriptw point case shares the
+  shard with its background KV rows from the same partitioning, putting
+  it above the 128-page image threshold. Run the same data through the
+  default JS bridge, the same Scriptw entity on a compact shard without
+  those background rows, and a ten-field Scriptw positive control.
+* For each copy change only state_floor, begin a stock read after
+  frame one and keep it open through the final response. Use one and
+  33 committed frames per shard, ending at floor 34. Verify both stock
+  views, WAL lengths and integrity before and after serving. Release
+  readers before shutdown checkpoints. The serving process never owns
+  the stock connections.
+* Use two warmups then 31 serial fresh loopback connections, measuring
+  connect through full body and close. Report nearest-rank p50 and p95.
+  Repeat separately under strace -ff -yy with four measured requests.
+  Count successful read/pread64 calls and returned bytes from shard base
+  files and WALs between the warmup and shutdown boundaries. These are
+  logical syscall bytes. They exclude SHM loads, control DB reads, page
+  faults and checkpoint work. Parent and workers are traced together.
+  Zero observed stock reads after warmup can reflect SQLite caching.
+* Require HTTP 200 for every stock case, both ten-field controls and
+  the indexed large Scriptw and late cursor cases. Require the precise
+  failure response for each unsupported case and label it BLOCKED.
+  A changed result requires review. Keep base reads bounded and check
+  one complete WAL per indexed point and 42 per page (32 ordered ranges
+  and ten value lookups). Review these exact budgets for any future
+  change to transaction or checksum reuse.
+
+The L70 owner lacks the list plan and cannot serve these large Memory
+fixtures. The indexed provider still fails the compact 1000-field
+shard and default JS read. Compact initialization uses the small
+image layout where the Memory root and primary index are expected to
+remain local. The default JS bridge requests the full snapshot SQL in
+dd_storage.goose rather than the scheduled point query. These two
+routes need SQLite and DD work before replacing their C-backed paths.
+No synthetic values, query rewrite or fallback is admitted here.
+
+### L73 local measurements
+
+One local run per profile on a shared four-CPU Linux x86-64 host, with
+the client and server restricted to the same two logical CPUs and other
+builds in progress. Each row is p50 / p95 in milliseconds from the
+untraced run. An HTTP 500 means the route is blocked. Its error latency
+is printed by the tool but excluded from the table. Stock is the same
+independent executable in both profiles. These figures do not establish
+a portable latency threshold.
+
+| Profile | Request | Frames | Stock | L70 | Indexed |
+|---|---|---:|---:|---:|---:|
+| -O0 | Scriptw 10 | 1 | 10.288 / 93.659 | 1.072 / 1.389 | 1.686 / 2.252 |
+| -O0 | Scriptw 10 | 33 | 8.512 / 16.915 | 1.946 / 2.209 | 2.702 / 2.923 |
+| -O0 | Compact 1000 | 1 | 7.577 / 10.009 | HTTP 500 | HTTP 500 |
+| -O0 | Compact 1000 | 33 | 10.188 / 72.285 | HTTP 500 | HTTP 500 |
+| -O0 | Scriptw 1000 | 1 | 10.177 / 12.083 | HTTP 500 | 1.893 / 5.970 |
+| -O0 | Scriptw 1000 | 33 | 7.283 / 14.847 | HTTP 500 | 2.865 / 7.047 |
+| -O0 | Default JS 1000 | 1 | 6.653 / 10.410 | HTTP 500 | HTTP 500 |
+| -O0 | Default JS 1000 | 33 | 6.055 / 7.786 | HTTP 500 | HTTP 500 |
+| -O0 | KV late page | 1 | 10.153 / 15.905 | HTTP 500 | 19.705 / 51.332 |
+| -O0 | KV late page | 33 | 10.324 / 27.700 | HTTP 500 | 54.217 / 108.944 |
+| -O2 | Scriptw 10 | 1 | 10.044 / 13.680 | 2.179 / 3.986 | 1.293 / 4.661 |
+| -O2 | Scriptw 10 | 33 | 11.762 / 16.858 | 2.156 / 4.463 | 2.131 / 5.677 |
+| -O2 | Compact 1000 | 1 | 7.382 / 12.267 | HTTP 500 | HTTP 500 |
+| -O2 | Compact 1000 | 33 | 7.216 / 9.930 | HTTP 500 | HTTP 500 |
+| -O2 | Scriptw 1000 | 1 | 9.928 / 24.973 | HTTP 500 | 1.139 / 1.329 |
+| -O2 | Scriptw 1000 | 33 | 7.069 / 12.998 | HTTP 500 | 1.693 / 2.922 |
+| -O2 | Default JS 1000 | 1 | 4.321 / 8.807 | HTTP 500 | HTTP 500 |
+| -O2 | Default JS 1000 | 33 | 4.112 / 6.560 | HTTP 500 | HTTP 500 |
+| -O2 | KV late page | 1 | 11.705 / 23.596 | HTTP 500 | 21.595 / 142.675 |
+| -O2 | KV late page | 33 | 9.633 / 21.593 | HTTP 500 | 36.910 / 43.861 |
+
+Both profiles observed identical per-request shard bytes on successful
+reads. The warmed stock control recorded no shard read or pread64
+syscalls during the measurement interval.
+
+| Owner and request | Base bytes | WAL bytes, 1 frame | WAL bytes, 33 frames |
+|---|---:|---:|---:|
+| L70 Scriptw 10 | 49152 | 4152 | 135992 |
+| indexed Scriptw 10 | 20480 | 4152 | 135992 |
+| indexed Scriptw 1000 | 28672 | 4152 | 135992 |
+| indexed KV late page | 917504 | 174384 | 5711664 |
+
+For the late page, validation reread the longer WAL once per statement.
+This added 5537280 syscall bytes per request without changing base reads.
+The next performance gate is revision-safe reuse of WAL validation across
+consistent reads, with separate stale-revision and writer tests. Do not
+infer a speedup from fewer base reads alone.
+
+Both registered executables were fingerprinted after signed recovery and
+used unchanged for the read measurements. Cold times in seconds include
+guest compilation and static linking and exclude SQL owner preparation.
+
+| Profile | Owner | Cold s | ELF SHA256 |
+|---|---|---:|---|
+| -O0 | control | 32.652 | 5e57169cad9b1b774538a71060d97a99fd46c5add5122b57b42006334b26a30d |
+| -O0 | indexed | 33.303 | 19fe4c928f580eb82d5dbe9f305b960c000a044a5ea58ba71364021180cb529b |
+| -O2 | control | 62.577 | b1329aea25f7adebbb5161b7f8d84481605df6e1cf4a7d5da42b210172fa0963 |
+| -O2 | indexed | 61.734 | 3539512fdee299251ccaf87e010ea6351a56c27b1ef022842e3310623d4a6687 |

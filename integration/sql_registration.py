@@ -15,8 +15,8 @@ from audit import check_trace, static_elf
 OWNER = "e5d4d93e626390bf9604f33c00cb487ad1bab6ce"
 
 
-def build(work, checkout, src, *, control=False):
-    data = subprocess.check_output(["git", "-C", checkout, "archive", OWNER, "sqlite", "sqlite.goose",
+def build(work, checkout, src, *, control=False, revision=OWNER):
+    data = subprocess.check_output(["git", "-C", checkout, "archive", revision, "sqlite", "sqlite.goose",
                                     "tests/dd/sql_trace.goose", "tests/dd/points.goose",
                                     "tests/dd/callbacks.goose", "tests/dd/dispatch.goose", "tests/dd/native_lanes.goose",
                                     "tests/dd/group_source.py", "tests/dd/candidate.goose",
@@ -80,7 +80,7 @@ def build(work, checkout, src, *, control=False):
     assert set(dd_link.CATALOG_TYPES) == dd_link.BOUND and len(dd_link.BOUND) == 22
     dd_link.check(elf.with_suffix(".unlinked.wasm"), {n: dd_link.CATALOG_TYPES[n] for n in dd_link.BOUND})
     dd_link.check(elf.with_suffix(".wasm"), {})
-    print("SQL owner", OWNER, sorted(names), "registered",len(dd_link.BOUND))
+    print("SQL owner", revision, sorted(names), "registered",len(dd_link.BOUND))
     return elf
 
 
