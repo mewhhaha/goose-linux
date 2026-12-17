@@ -66,6 +66,7 @@ Run `./build.py /path/to/your_app.goose` for `build/your_app.wasm` and
   error. Use -1 for infinite waits. After a successful wait, `ready(set, slot)`
   gives a mask including ERR, HUP and NVAL. Drain readable bytes even on HUP.
   `reset` clears the set. `wait_one` returns the mask directly.
+* [L39](SPEC.md#l39--dd-worker-completions) shares DD’s completion descriptor across forked producers. Initialize with `completion::descriptor()`, publish before `completion::signal()`, drain before scanning queues and call `completion::shutdown()` after joins.
 * `wakeup()` creates an eventfd. Use `notify` and `drain` for coalesced wakeups.
   The caller owns the queue, synchronization and descriptor lifetime. A raw fd
   can be reused. Keep generation IDs in the application for deferred work.

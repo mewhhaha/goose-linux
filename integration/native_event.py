@@ -22,6 +22,7 @@ def install(tree, src):
                 '    let def = load(bindings+8+8*id);\n    if load(def+HOST_CALL) == 0 { return error("DD event requires dd_dispatch"); }')
     api.write_text(s)
     dest = tree / "src/guest"
+    shutil.copyfile(src / "runtime/notify.goose", dest / "notify.goose")
     driver = (src / "guest/driver.goose").read_text()
     driver = replace(driver, "    if status != 0 { return guest::TRAP; }",
                      '    if status == 0x7fff0002 { write_stderr("epoch\\n"); }\n    if status != 0 { return guest::TRAP; }')
@@ -132,7 +133,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
 def modules(text):
     for name in ("sqlite", "dd_common", "dd_http", "dd_crypto", "http_encoding", "dd_encoding"):
         text = text.replace(f"import {name};", f"import guest.{name};")
-    return text.replace("import wtime.", "import ").replace("import runtime.executor;", "import guest.executor;").replace('embed_file("dd_', 'embed_file("guest/dd_')
+    return text.replace("import runtime.notify;", "import guest.notify;").replace("import wtime.", "import ").replace("import runtime.executor;", "import guest.executor;").replace('embed_file("dd_', 'embed_file("guest/dd_')
 
 
 def sequences(host, src):

@@ -54,7 +54,6 @@ def loop(src):
     body = cut(body, "            if h == g_srv.private_listener", "            let cidx")
     body = cut(body, "                if closed && g_pool.conns[cidx].active", "            }\n        }\n        pump_js_http")
     body = replace(body, "js_wait_ms()", "5000")
-    body = replace(body, "                let _fd = tcp::completion_fd();", "                assert(linux::drain(g_fetch.fd) == 0);")
     body = replace(body, "        pump_js_http();\n", "")
     body = cut(body, "        pump_drain();", "    }\n\n", """        if served >= expected && g_fetch.active == 0 && pool_active_count(g_pool) == 0 { break; }
 """)
@@ -77,7 +76,6 @@ def scheduler(src, codecs):
     dd = (src / "dd_scheduler.goose").read_text()
     s = block(dd, "const SCRIPTW_SLOTS", "fn end_memory(")
     s = replace(s, "SCRIPTW_SLOTS: i64 = 8", "SCRIPTW_SLOTS: i64 = 2")
-    s = replace(s, "tcp::completion_fd()", "wake")
     s = replace(s, "    memo_init();\n", "")
     s = cut(s, "    if logs.len > 0", "    if job.refused > 0")
     s = cut(s, "    if prepare_buffered(", "    pool_send_response(g_pool, job.conn, response[..]);",

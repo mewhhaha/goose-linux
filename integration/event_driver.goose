@@ -4,14 +4,12 @@ import dd_http;
 import http_encoding;
 import platform.http;
 import platform.tcp;
-import linux.wakeup;
+import runtime.notify;
+import linux.completion;
 import linux.tcp;
 import linux.fd;
 import scriptw.model;
 import scriptw.compiler;
-
-var wake: i64 = -1;
-fn dd_notify() { assert(linux::notify(wake) == 0); }
 
 root struct Routes {
     workers: WorkerEntry[>..] = [],
@@ -60,8 +58,6 @@ fn main() {
     g_srv.max_body_bytes = 40960;
     g_srv.public_base_domain.append("example.com");
     if !load_routes() { exit(2); }
-    wake = linux::wakeup();
-    assert(wake >= 0);
     init_fetches();
     // Accepted descriptors cannot leak into the interpreter processes.
     for lane in SCRIPTW_SLOTS { script_threads[lane] = thread_spawn(script_thread,lane); }
@@ -74,7 +70,7 @@ fn main() {
     assert(served == expected && g_fetch.active == 0 && g_fetch.input_bytes == 0);
     tcp::close(g_srv.public_listener);
     script_shutdown();
-    assert(linux::close(wake) == 0);
+    assert(completion::shutdown() == 0);
     line.clear();
     format(line,served," ",started," ",emitted," ",timers," ",waiting," ",g_fetch.parallel_requests," ",cancelled," ",peak,"\n");
     write_stdout(line);

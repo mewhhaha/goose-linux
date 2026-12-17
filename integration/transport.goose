@@ -4,11 +4,10 @@ import dd_common;
 import platform.tcp;
 import linux.tcp;
 import linux.fd;
-import linux.wakeup;
+import linux.completion;
+import runtime.notify;
 
-var wake: i64 = -1;
 var owner: i64 = 0;
-fn dd_notify() { assert(linux::notify(wake) == 0); }
 
 // DD's public dd_fetch frame from rt_run_wasm. This fixture reads the
 // body at the end of the frame, independently of variable header sizes.
@@ -166,8 +165,7 @@ fn main() {
     assert(timeout > 0 && count > 0);
     assert(linux::send_buffer(-1,8192) == linux::BAD_FD);
     assert(linux::send_buffer(0,0) == linux::INVALID);
-    wake = linux::wakeup();
-    assert(wake >= 0);
+    let wake = tcp::completion_fd();
     executor::init(2);
     qlimit<ScriptResult>(4);
     var err: u8[>..] = [];
@@ -209,7 +207,7 @@ fn main() {
             if mask == 0 { continue; }
             let id = set.handles[j];
             if id == wake {
-                assert(linux::drain(wake) == 0);
+                assert(tcp::completion_fd() == wake);
                 loop {
                     let msg, ok = qpoll<ScriptResult>();
                     if !ok { break; }
@@ -236,7 +234,7 @@ fn main() {
     }
     tcp::close(listener);
     script_shutdown();
-    assert(linux::close(wake) == 0);
+    assert(completion::shutdown() == 0);
     line.clear();
     format(line,completed," ",aborted," ",expired," ",cancelled," ",stale," ",paused," ",rejected," ",peak,"\n");
     write_stdout(line);

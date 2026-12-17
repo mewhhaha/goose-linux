@@ -1167,3 +1167,43 @@ per trial. The JS guest emits a delayed tail after the timed prefix.
 
 This small x64 sample uses a warm filesystem cache. Stock runs the full
 server. It cannot establish an SLA or full-server performance parity.
+
+## L39 — DD worker completions
+
+Use the real DD notification declarations and replace their bodies only
+in the disposable checkout. The raw ABI is `env.dd_notify() -> ()` and
+`env.dd_completion_fd() -> i64`. The latter returns a raw pollable fd.
+The Linux implementation reuses the runner's nonblocking CLOEXEC eventfd
+and its EINTR handling. Initialization belongs to one event-loop owner,
+before any asynchronous publishers fork. Child processes inherit the
+same kernel counter. Each live deployment generation gets its own
+counter. The supervisor owns none.
+
+1. Publish the complete queue record before signaling. A saturated counter
+   is already readable. Queue capacity errors still belong to the producer.
+2. Drain once before scanning **all** queues. Treat the counter as a hint.
+   A later write stays readable. A late signal may find an empty queue.
+3. Stop admission, drain or cancel work and join producers before shutdown.
+   Closing invalidates the local owner before the syscall. Never retry a
+   failed close. Fresh owners cannot inherit pending notifications.
+
+Run twice with `GOOSEW_DAEMON=0` and `GOOSE_OPT=-O0` or `-O2`.
+
+* `python3 integration/test_completion.py` uses barriers to put 96 queue
+  records on both sides of the poll boundary. Trace exactly 32 EAGAIN
+  writes at UINT64_MAX−1. Cancel and reap eight senders with unread
+  results. Check stale signaling, descriptor recycling and 32 reopens.
+* `python3 integration/test_scheduler.py` covers 288 Scriptw replies,
+  deadlines, traps, worker loss and joins. The transport, interpreted
+  event and native event tests share this binding. L38 requires live
+  handoff, generation retirement and actual guest interruption.
+* L37 rejects residual notification imports in the full server. With
+  the 22 SQL providers, the first observed unsupported function is now
+  `env.gs_mul_add(f64, f64, f64) -> f64`. Preserve fused arithmetic.
+  Full runtime, SQL semantics and launch remain unverified.
+
+This assumes one poll owner per process. A producer killed between enqueue
+and signal requires separate worker-death supervision. An eventfd cannot
+make those two operations atomic. The current process pools fail closed
+on observed worker loss. Shared-thread lifetime and crash recovery across
+durable activation remain separate requirements.

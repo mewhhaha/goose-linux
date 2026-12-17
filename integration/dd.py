@@ -29,13 +29,29 @@ def unpack_dd(stage):
     return stage / f"dd-{REV}"
 
 
+def install_completion(src):
+    """Bind only the two verified DD declarations in a disposable source tree."""
+    for path, declaration, binding in (
+        ("runtime/notify.goose", 'extern fn dd_notify() = "dd_notify";',
+         'fn dd_notify() { assert(completion::signal() == 0); }'),
+        ("platform/tcp.goose", 'extern fn completion_fd() -> i64 = "dd_completion_fd";',
+         'fn completion_fd() -> i64 { let fd = completion::descriptor(); assert(fd >= 0); return fd; }'),
+    ):
+        target = src / path
+        original = target.read_text()
+        if original.count(declaration) != 1:
+            raise ValueError(f"DD completion ABI changed in {path}")
+        target.write_text(original.replace(declaration, "import linux.completion;\n"+binding))
+
+
 def install_tcp(src):
     (src / "linux").symlink_to(ROOT / "src/linux")
     tcp = src / "platform/tcp.goose"
     old = tcp.read_text()
     tcp.write_text(old[:old.index("// The native layer")] +
                    (ROOT / "integration/tcp.goose").read_text() + "\n" +
-                   old[old.index("// A queued"):old.index("// Drain notifications")])
+                   old[old.index("// A queued"):])
+    install_completion(src)
 
 
 def prepare(stage):

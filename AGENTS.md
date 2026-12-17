@@ -18,6 +18,7 @@ long-term interface, together with the test that permits the next step.
   Exercise the real Goose SQLite memory64 read owner on live stock WAL. Test observer invalidation under contention. Check all 22 signatures and serialized Memory pins. Keep writes and checkpoint authorization off until transaction semantics are verified.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.
   Test restored native routes, socket resets mid-execution, stale generations and worker teardown. Profile cold compilation separately from warm calls.
+  Use the same completion binding in every staged event loop. Exercise saturation and both sides of the drain/scan race before changing notification behavior.
   Stage immutable native DD generations, pause accept only at handoff and drain the prior loop. Tie future publication to a durable deployment identity.
   Keep the audited host selector shared with private negotiated-stream tests. Do not fork the native linker for codecs.
   Keep private linker extensions shared with HTTPS. Preserve the baseline DD checkout.

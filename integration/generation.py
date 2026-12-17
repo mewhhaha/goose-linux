@@ -68,6 +68,6 @@ def install(entry):
     s = replace(s, "    assert(served == expected && g_fetch.active == 0 && g_fetch.input_bytes == 0);",
                 "    assert(drain > 0 && g_fetch.active == 0 && g_fetch.input_bytes == 0);")
     s = replace(s, "    tcp::close(g_srv.public_listener);", "")
-    s = s[:s.index("    line.clear();", s.index("    assert(linux::close(wake)"))] + "}\n"
+    s = s[:s.index("    line.clear();", s.index("    assert(completion::shutdown()"))] + "}\n"
     entry.write_text(s+(HERE/"generation.goose").read_text())
     return entry

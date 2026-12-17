@@ -18,6 +18,7 @@ def check(checkout, strict):
         elf = owner.build(work, checkout, tree)
         import dd_link
         owner.register(work, tree, elf)
+        dd.install_completion(tree)
         products = work/"toolchain/linux"
         p = subprocess.run([sys.executable,owner.__file__,work,tree],
                            cwd=dd.ROOT, capture_output=True, timeout=300,
@@ -33,13 +34,13 @@ def check(checkout, strict):
         stream = section(2)
         for _ in range(dd_link.unsigned(stream)):
             namespace, name = dd_link.vector(stream), dd_link.vector(stream)
-            if stream.read(1) != b"\0" or name in (b"dd_address", b"dd_copy_in", b"dd_copy_out"):
+            if stream.read(1) != b"\0" or name in (b"dd_address", b"dd_copy_in", b"dd_copy_out", b"dd_completion_fd", b"dd_notify"):
                 raise ValueError((namespace,name))
             dd_link.unsigned(stream)
-        marker = b'"env"::"dd_notify" (FuncType { params: [], results: [] }) is not supported'
+        marker = b'"env"::"gs_mul_add" (FuncType { params: [F64, F64, F64], results: [F64] }) is not supported'
         if not p.returncode or marker not in p.stderr or (products/"dd_server.elf").exists():
             raise SystemExit(f"expected full server blocker changed {p.stderr[-1000:]!r}")
-        print("::warning::BLOCKED full DD after 22 SQL bindings", sorted(remaining), marker.decode())
+        print("::warning::BLOCKED full DD after 22 SQL and both completion bindings", sorted(remaining), marker.decode())
         if strict:
             raise SystemExit(1)
 

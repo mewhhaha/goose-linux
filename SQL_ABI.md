@@ -141,7 +141,8 @@ release gate. It currently exits nonzero. The paired CI diagnostic uses
 Stage the L36 forwarders in the full prepared Scriptw tree. Lower the
 three memory64 intrinsics with the pinned sibling's relocator before
 invoking wtime's Linux linker. Require all 22 typed providers, no residual
-SQL or memory helper imports and no ELF. The first unresolved import is
-`env.dd_notify() -> ()`. Any drift fails the diagnostic. DD's control
+SQL, completion or memory helper imports and no ELF. L39 supplies both
+notification functions. The next unresolved import is
+`env.gs_mul_add(f64, f64, f64) -> f64`. Any drift fails the diagnostic. DD's control
 schema, publication transactions and recovery still need behavioral
 coverage with the same owner before enabling live persistent deployments.

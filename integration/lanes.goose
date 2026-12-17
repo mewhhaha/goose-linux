@@ -1,10 +1,10 @@
 import linux.fd;
 import linux.poll;
-import linux.wakeup;
+import linux.completion;
+import runtime.notify;
+import platform.tcp;
 // DD_SCRIPTW
 
-var wake: i64 = -1;
-fn dd_notify() { assert(linux::notify(wake) == 0); }
 
 fn post(lane: i64, key: i64, seq: i64, deadline: i64) {
     var data: u8[>..] = [];
@@ -21,8 +21,7 @@ fn check_sum(item: const ScriptResult&, seq: i64) {
 }
 
 fn main() {
-    wake = linux::wakeup();
-    assert(wake >= 0);
+    let wake = tcp::completion_fd();
     executor::init(1);
     qlimit<ScriptResult>(2);
     qlimit<SyncResult>(1);
@@ -46,7 +45,7 @@ fn main() {
         var seen: i64 = 0;
         while seen != 3 {
             assert(linux::wait_one(wake,linux::READ,2000) == linux::READ);
-            assert(linux::drain(wake) == 0);
+            assert(tcp::completion_fd() == wake);
             loop {
                 let item, ok = qpoll<ScriptResult>();
                 if !ok { break; }
@@ -81,6 +80,6 @@ fn main() {
         check_sum(next,99);
     }
     script_shutdown();
-    assert(linux::close(wake) == 0);
+    assert(completion::shutdown() == 0);
     write_stdout("288 replies, 32 expired, 2 recoveries, 3 joins\n");
 }
