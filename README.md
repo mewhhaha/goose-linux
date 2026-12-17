@@ -257,14 +257,14 @@ fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`
 only for that control or the SQL-only case.
 
-See L78 in SPEC.md for current provider pins and L70 for the control. The Linux-owned ordinary
+See L79 in SPEC.md for current provider pins and L70 for the control. The Linux-owned ordinary
 deployment client consumes the signed provider APIs from those archives.
 
 ### Matched DD read costs
 
 Add `--read-cost /absolute/path/to/stock/dd_server` to the registered
 `--persist --deployment` command. The stock executable must match the
-digest in integration/test_handoff.py. This rebuilds both L70 and L78,
+digest in integration/test_handoff.py. This rebuilds both L70 and L79,
 checks each unchanged signed server and runs the disposable local
 #83 and #84 read fixtures. Run each direct profile. The test reports
 the first route, warm p50 and p95 separately from traced base and WAL

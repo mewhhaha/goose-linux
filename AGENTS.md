@@ -160,3 +160,8 @@ Keep DD JS reply framing local to the staged consumer until its queue
 ownership and cancellation can be reviewed upstream. Do not widen the
 kernel queue or replace a full Memory snapshot with a point operation.
 Use the owner projection budget and verify escaped bytes separately.
+
+Use scope v1 with the executor's original generation and token on all
+exits. A cancelled or retired read cannot publish bytes. Keep tests for
+delivery after actual worker replacement and stock WAL reset. Never
+carry outstanding reader marks into an asynchronous transfer.

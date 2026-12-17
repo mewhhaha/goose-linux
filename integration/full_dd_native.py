@@ -47,7 +47,7 @@ def imports(module, missing):
 
 # Keep the exact L70 control in sql_registration. The ordinary paired
 # server uses the indexed owner. Historical negative controls stay pinned.
-INDEXED = "70ae376246e96d94dfb29328c77e045690e1e339"
+INDEXED = "80d881be842827508e49fe9587f4e00c6d9c0988"
 
 
 def check(args, revision, save=None):
@@ -190,5 +190,5 @@ if __name__ == "__main__":
                 check(args,pin,Path(tmp))
     else:
         if args.deployment:
-            print("::notice::L78 matched stock read cost NOT RUN. Supply --read-cost STOCK_DD.")
+            print("::notice::L79 matched stock read cost NOT RUN. Supply --read-cost STOCK_DD.")
         check(args,INDEXED if args.https and not args.exercise_js else owner.OWNER)

@@ -2629,3 +2629,22 @@ out of the byte accounting series.
 
 See [L78 results and provider locks](L78.md) and the [128 measurements](L78.tsv)
 for the two profiles, both series and explicit historical controls.
+
+## L79 — Synchronous DD read scope v1
+
+Use SQLite 80d881be842827508e49fe9587f4e00c6d9c0988 for the indexed
+server. The 22 SQL imports are unchanged. The serialized executor
+captures the positive JS slot instance and acquires a private token
+with begin_reads_v1 only for an opted-in list with open shard handles.
+Pass the original pair exactly once to end_reads_v1, including on
+query failure, abort or retirement. Authorize delivery only with the
+same non-retiring live instance and a release result of 1. A result
+of 0 discards the answer. A negative result fences the process because
+it cannot establish which marks remain owned.
+
+Use the L78 matched and freshness gates. The ordinary server stays
+unscoped. The 33-frame list reads 23.8% fewer WAL bytes only when
+explicitly scoped. No prefix survives unlock, suspension or return to
+the socket loop. The 72- and 247-page SQLite storage fixtures and the
+69- and 230-page Linux callback fixtures use different synthetic keys
+and layouts. A pass in one harness cannot stand in for the other.

@@ -133,10 +133,16 @@ def install_scope(src):
         for id in g_storage.shard_dbs {
             if id < 0 { scoped = false; break; }
         }
-        if scoped && !ddsql::begin_reads() { reply.kind = VK_NULL; return; }
+        let generation = js_slots[msg.slot].instance;
+        let token = if scoped { ddsql::begin_reads_v1(generation) } else { 0 };
+        if scoped && token <= 0 { reply.kind = VK_NULL; return; }
         let listed = """+call+""";
-        let released = if scoped { ddsql::end_reads() } else { true };
-        if !listed || !released {""")
+        let lane = js_slots[msg.slot];
+        let deliver = listed && generation > 0 && !lane.aborted && !lane.retiring && lane.instance == generation;
+        let released = if scoped { ddsql::end_reads_v1(generation, token, deliver) } else { 1 };
+        // Never reuse an executor with uncertain read-mark ownership.
+        assert(released >= 0);
+        if !deliver || released != 1 {""")
     worker.write_text("import sqlite.sql_abi;\nvar test_read_scope: bool = false;\n"+text)
     server = src/"dd_server.goose"
     server.write_text(replace(server.read_text(),'        if s == "--test-launcher"',
