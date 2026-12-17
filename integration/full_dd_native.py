@@ -43,13 +43,17 @@ def imports(module, missing):
         raise ValueError(("missing imports", expected))
 
 
-def check(checkout, strict):
+def check(checkout, strict, codecs):
+    missing = MISSING if codecs is None else {k: v for k,v in MISSING.items() if not k.startswith("dd_encoder_")}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tree = full_dd.sources(work)
         elf = owner.build(work, checkout, tree)
         owner.register(work, tree, elf)
         dd.bind_server_platform(tree)
+        if codecs is not None:
+            import codec_registration
+            codec_registration.install(work, codecs, tree)
         trace = work/"compile.trace"
         start = time.monotonic()
         p = subprocess.run(["strace", "-qq", "-f", "-e", "trace=execve,execveat,open,openat,openat2",
@@ -58,18 +62,18 @@ def check(checkout, strict):
         stage = work/"guest"
         lines = [line for line in p.stderr.decode().splitlines() if line.startswith("unbound ")]
         expected = [f"unbound env.{name} FuncType {{ params: [{', '.join(['I64']*n)}], results: [{ret}] }}"
-                    for name, (n, ret) in MISSING.items()]
+                    for name, (n, ret) in missing.items()]
         if p.returncode != 4 or (stage/"native.elf").exists() or sorted(lines) != sorted(expected):
-            raise SystemExit(f"full server blocker changed, require review {p.returncode} {p.stderr[-2400:]!r}")
+            raise SystemExit(f"full server blocker changed, require review {p.returncode} {p.stderr[:3200]!r}")
         tools = native_audit.check_compiler(trace)
-        imports(stage/"native.wasm", MISSING)
+        imports(stage/"native.wasm", missing)
         imports(stage/"ready.wasm", {})
         print(f"registered cold builds {time.monotonic()-start:.3f}s", sorted(tools))
         native_audit.static_elf(stage/"probe.elf")
         subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
                         "gate", dd.ROOT/"integration/registered_kv.py",stage,tree],
                        cwd=work,check=True,timeout=100)
-        print("::warning::BLOCKED full native DD after SQL, completion and guest registration", ", ".join(MISSING))
+        print("::warning::BLOCKED full native DD after SQL, completion and guest registration", ", ".join(missing))
         if strict:
             raise SystemExit(1)
 
@@ -80,5 +84,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--check-blocker", action="store_true")
+    parser.add_argument("codecs", type=Path, nargs="?")
     args = parser.parse_args()
-    check(args.checkout, not args.check_blocker)
+    if args.codecs is None and not args.check_blocker:
+        parser.error("required: codecs checkout")
+    if args.codecs is None:
+        print("::notice::L51 encoder registration NOT RUN. Guest-only negative control.")
+    check(args.checkout, not args.check_blocker, args.codecs)

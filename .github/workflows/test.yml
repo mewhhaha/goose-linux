@@ -94,3 +94,14 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+      - name: Require the registered SQL and codec providers for the native gate
+        env:
+          GOOSE_REQUIRE_NATIVE_DD: ${{ vars.GOOSE_REQUIRE_NATIVE_DD || '0' }}
+        run: |
+          if python3 integration/full_dd_native.py . >codecs.log 2>&1; then exit 1; fi
+          grep -F 'required: codecs checkout' codecs.log
+          case "$GOOSE_REQUIRE_NATIVE_DD" in
+            0) echo '::notice::L51 NOT RUN. Requires private goose-sqlite and goose-codecs checkouts.' ;;
+            1) python3 integration/full_dd_native.py --check-blocker "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" ;;
+            *) exit 1 ;;
+          esac

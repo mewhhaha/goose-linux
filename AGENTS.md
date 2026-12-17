@@ -55,3 +55,8 @@ push directly to main of private mewhhaha/goose-linux, then compare the remote
 SHA with local HEAD. Preserve the local commit and promptly report a blocked
 push. Never force-push, overwrite others' work, publish private data or
 secrets, or push to DD, Pen or wtime.
+
+Follow HOST_ABI.md for L51. Keep the strict gate closed through the
+outbound and WebCrypto handoffs. Next route real batched state reads and
+Memory cancellation to a storage owner, then use that same protocol in
+the scheduler. Never copy a local database or statement token into a job.

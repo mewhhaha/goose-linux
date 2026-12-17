@@ -100,6 +100,11 @@ fn local_guest(key: i64) -> i64 {
 
 def install(tree, src):
     native_event.prepare_driver(tree, src)
+    # The optimized host plus codecs exhausts the default 10M checks.
+    # Budget one bounded 16M pass in the private host build tool only.
+    linker = tree/"src/c_api_link.goose"
+    linker.write_text(replace(linker.read_text(), "limits.max_instructions = 16000000;",
+                              "limits.max_instructions = 16000000; limits.max_type_work = 16000000;"))
     root = tree/"src"
     dest = root/"guest"
     names = {p.stem for p in src.glob("*.goose")}
@@ -115,6 +120,8 @@ def install(tree, src):
             return "import "+name+";"
         return re.sub(r"import ([\w.]+);",local,text)
 
+    if (src/"codecs").is_dir():
+        shutil.copytree(src/"codecs",root/"codecs")
     for folder in ("platform", "sqlite", "scriptw", "linux"):
         shutil.copytree(src/folder,root/folder)
         for file in (root/folder).rglob("*.goose"):

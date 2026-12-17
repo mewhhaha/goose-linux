@@ -38,6 +38,22 @@ def run(stage, src):
                 out, err = proc.communicate(input=b"commit\n",timeout=15)
             finally:
                 joined = ev.drain_group(proc)
+        if (src/"codecs").is_dir():
+            import zlib
+            prefix = b"after-commit\n"
+            assert out.startswith(prefix), (out[:100], err[:200])
+            decoder = zlib.decompressobj(31)
+            wire = out[len(prefix):]
+            for expected in (b"registered"*8192, b""):
+                size, data = wire.split(b"\r\n",1)
+                n = int(size,16)
+                assert n > 0 and data[n:n+2] == b"\r\n"
+                assert decoder.decompress(data[:n]) == expected
+                assert decoder.eof == (expected == b"") and not decoder.unused_data
+                wire = data[n+2:]
+            assert wire.startswith(b"0\r\n\r\n")
+            out = prefix+wire[5:]
+            print("DD encoder owner, fragmented input, incremental gzip and validated trailer")
         assert (joined, proc.returncode, out, err) == (0, 0, b"after-commit\nregistered core 32 replies\n", b""), (joined, proc.returncode, out, err)
         assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0,0,0)
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]

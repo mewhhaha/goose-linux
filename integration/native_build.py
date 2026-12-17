@@ -136,8 +136,18 @@ def compile_host(work, restart, bridge=False, event=False, *, server=None, lower
         params = block(storage, "root struct SqlParams", "fn sqlp_blob") + block(storage, "fn kv_params", "fn kv_write_params")
         query = block((server/"dd_scheduler.goose").read_text(), '"SELECT value FROM worker_kv WHERE', '", p);')
         kv = 'const LOOKUP: const u8[:] = '+query+'";\n'+(ROOT/"integration/registered_kv.goose").read_text()
-        (tree/"src/guest/registered_guest.goose").write_text(
-            (ROOT/"integration/registered_guest.goose").read_text()+request+compiler+params+kv)
+        probe = (ROOT/"integration/registered_guest.goose").read_text()
+        if (server/"codecs").is_dir():
+            from event_loop import replace
+            # Select the identical provider for an independent entry.
+            # Everything from track_encoding on needs DD's global socket table.
+            dest = tree/"src/guest"
+            service = (dest/"dd_encoding.goose").read_text().split("fn track_encoding(",1)[0]
+            service = replace(service,"import guest.dd_conn;\n","")
+            (dest/"dd_encoder_service.goose").write_text(service)
+            probe = replace(probe, "    script_shutdown();", "    registered_encoding(fd);\n    script_shutdown();")
+            probe += (ROOT/"integration/registered_encoding.goose").read_text()
+        (tree/"src/guest/registered_guest.goose").write_text(probe+request+compiler+params+kv)
         w.build_linux_host(goosew, flags("probe.wasm", 4194304), "guest/registered_guest.goose")
         lower(work/"probe.wasm",work/"ready.wasm")
     if lower is not None:

@@ -1466,7 +1466,7 @@ profile with GOOSEW_DAEMON=0 and GOOSE_OPT=-O0 or -O2 on Linux x86-64.
 
 ```sh
 python3 integration/full_dd_native.py --check-blocker ../goose-sqlite
-python3 integration/full_dd_native.py ../goose-sqlite
+python3 integration/full_dd_native.py ../goose-sqlite ../goose-codecs
 ```
 
 The first invocation requires a successful registered guest probe and
@@ -1551,3 +1551,32 @@ profiles passed observer contention and release, typed WAL reads,
 fresh and existing control publication, interrupted checkpoint,
 rollback and stock restart. Review the new startup grants separately
 as described in SQL_ABI.md. Full server writes remain disabled.
+
+## L51 — register the DD encoder owner
+
+In the L48 environment with GOOSEW_DAEMON=0, repeat for GOOSE_OPT=-O0
+and -O2 with read-only private Git histories. GOOSE_REQUIRE_NATIVE_DD=1
+requires GOOSE_SQLITE and GOOSE_CODECS paths in CI. No token is provided.
+The default workflow checks missing inputs and reports the paired skip.
+
+```sh
+python3 integration/full_dd_native.py --check-blocker ../goose-sqlite ../goose-codecs
+python3 integration/full_dd_native.py ../goose-sqlite ../goose-codecs
+```
+
+Stage L50 and goose-codecs eebb064cd85299176fb1c410e9edee93063731c3.
+Check [all 14 provider contracts](HOST_ABI.md). The first command requires
+the precise 11 remaining imports, absence of a full ELF, a no-C build
+trace and an audited static probe ELF. Without codecs the negative control
+still requires all 14. The second command fails on any missing provider.
+Full DD cannot launch. Do not treat a green negative control as release.
+
+Both profiles exercised a real registered core and encoder workers sharing
+the completion descriptor. Feed 81,920 bytes through fragmented input,
+decode the sync-flushed body before the trailer, require gzip EOF only
+after finish, verify chunk termination and join every child. Combined
+host and probe cold builds took 19.3 and 39.6 s locally excluding SQL
+preparation. Optimized full host validation exceeded the 10M work
+default. Only the temporary DD build linker gets 16M checks matching
+its 16M instruction ceiling. All validation still runs. Guest engines
+and upstream sources are unchanged.
