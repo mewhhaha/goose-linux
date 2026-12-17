@@ -150,7 +150,12 @@ def compile_host(work, restart, bridge=False, event=False, *, server=None, lower
             (dest/"dd_encoder_service.goose").write_text(service)
             probe = replace(probe, "    script_shutdown();", "    registered_encoding(fd);\n    script_shutdown();")
             probe += (ROOT/"integration/registered_encoding.goose").read_text()
-        (tree/"src/guest/registered_guest.goose").write_text(probe+request+compiler+storage_service+kv)
+        if (work.parent/"socket-test").exists():
+            import socket_dispatch
+            program = socket_dispatch.select(server, storage, query, request, compiler)
+        else:
+            program = probe+request+compiler+storage_service+kv
+        (tree/"src/guest/registered_guest.goose").write_text(program)
         w.build_linux_host(goosew, flags("probe.wasm", 4194304), "guest/registered_guest.goose")
         lower(work/"probe.wasm",work/"ready.wasm")
     if lower is not None:

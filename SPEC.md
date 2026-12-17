@@ -1661,3 +1661,41 @@ Both profiles passed L36 and L40 including independent stock restart,
 and the combined link diagnostic with 32 replies, KV batching, Memory
 cancellation and incremental gzip. See HOST_ABI.md for the remaining
 provider boundary.
+
+## L55 — disconnect and uncertain commit across DD shards
+
+Use goose-sqlite 0febbd826e4d1073704b38f09e74f9db339af36f and
+goose-https a8d46e9d831c6124d798c6377eb02ffaaefc8994 in place of
+the L54 revisions. Keep the L51 codec. Run both L54 commands and the
+following on Linux x86-64 with strace, pidfd support and readable child
+descriptors in procfs. Set GOOSEW_DAEMON=0 and repeat with GOOSE_OPT=-O0
+and -O2. GOOSE_REQUIRE_DD_HTTPS=1 requires both paired probes in CI.
+
+```sh
+python3 integration/full_dd_native.py --check-blocker ../goose-sqlite ../goose-codecs --https ../goose-https --sockets
+```
+
+Require the same five missing imports on the full server. Separately
+audit the staged probe's compile trace and static ELF. Only this
+disposable entry receives write authority. It drives DD's HTTP parser,
+compiled Scriptw fetches, waiter ordering, KV batching, SQL dispatch,
+point read and encoder queues through a bounded test poll loop.
+The fixed GETs and replies fit 4096 bytes each. Two barriers expose
+precommit and durable-before-delivery states. Only socket events trigger
+peer cancellation. The controller never sends a cancellation command.
+
+| integration/test_shard_sockets.py | Required evidence |
+| --- | --- |
+| normal | Distinct SQL owners hold simultaneous KV and Memory work. Seven workers have no socket copies. A request-side FIN preserves the reply. Stock zlib sees the full response at sync flush and EOF only after finish. |
+| before, after | Actual TCP resets on one batched writer and the pinned Memory read suppress delivery on either side of publication. The surviving write succeeds, floor advances 100 to 102 exactly once, and the Memory lease becomes reusable. Evict the cancelled continuation before lane reuse. |
+| lost, lost-point, lost-after | Kill the selected SQL child by pidfd while work is outstanding. Retire the process group with zero surviving children and no acknowledgement. Recover prior or published state according to the kill barrier. |
+| readback | Reject stale generation and duplicate finish. During same-process reuse inject two obsolete completions ahead of a new read. Reconcile again after process restart with a byte-identical WAL, independent stock snapshots, checkpoint and integrity checks on all four files. |
+| dd_dispatch.check | Repeat the pinned provider's five KV schedules with the same ELF, including rollback and contention. |
+
+This covers a Memory point read concurrent with a KV transaction.
+L53 covers precommit callback cancellation separately. SQLite owns grouped
+mutation persistence. No cross-shard atomicity, durable external intent
+journal, arbitrary pipelining, mid-send reset handling or unmodified server
+launch is implied. The test supervisor retains known prior and proposed
+revisions across restarts. A service must preserve this evidence across
+owner loss and quarantine unreadable or divergent outcomes.

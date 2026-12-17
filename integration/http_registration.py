@@ -9,7 +9,7 @@ import dd
 sys.path.insert(0, str(dd.ROOT))
 import build
 
-HTTPS = "f9ab9f535a07d5db67a6a62ceaa2c7eb476a925d"
+HTTPS = "a8d46e9d831c6124d798c6377eb02ffaaefc8994"
 
 
 def install(work, checkout, src):

@@ -75,3 +75,10 @@ Use the L54 lazy SQLite registry directly. Exercise concurrent shard
 cancellation over real sockets and reconcile uncertain writes in a
 fresh generation. Retire the whole process on failed queue ownership.
 Keep the D28 HTTP selector opt-in and the five WebCrypto gates independent.
+
+Keep L55's socket reset, half-close, stale continuation and process-loss
+checks when extending the selector to compiled Memory mutations. Use
+goose-sqlite's actual callback owner and reviewed HTTPS WebCrypto bindings.
+Move the verified ownership rules into the DD event loop with durable
+intent recovery and generation-scoped native continuations. Avoid a
+second service implementation around the disposable barriers.

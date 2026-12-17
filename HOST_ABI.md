@@ -109,3 +109,8 @@ This is an inventory, not validation of a WebCrypto provider. Keep
 key material and scratch on the calling executor. No substitution
 for required tag lengths, no unauthenticated plaintext and no success
 for an unsupported operation. Require an independent oracle before binding.
+
+L55 pins [the HTTPS registration and stock WebCrypto inventory](https://github.com/mewhhaha/goose-https/blob/a8d46e9d831c6124d798c6377eb02ffaaefc8994/DD_ABI.md).
+HTTPS owns all five pending provider adapters. Linux checks their exact
+missing signatures until the provider and DD failure semantics are tested.
+The six HTTP bindings remain unarmed in the full server selector.

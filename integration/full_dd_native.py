@@ -43,7 +43,7 @@ def imports(module, missing):
         raise ValueError(("missing imports", expected))
 
 
-def check(checkout, strict, codecs, https):
+def check(checkout, strict, codecs, https, sockets):
     missing = MISSING if codecs is None else {k: v for k,v in MISSING.items() if not k.startswith("dd_encoder_")}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -60,6 +60,9 @@ def check(checkout, strict, codecs, https):
             missing = {k: v for k,v in missing.items() if not k.startswith("http_")}
             if len(missing) != 5 or not all(k.startswith("evp_") for k in missing):
                 raise ValueError("review WebCrypto inventory")
+        if sockets:
+            # Only the dedicated disposable entry receives write authority.
+            (work/"socket-test").touch()
         trace = work/"compile.trace"
         start = time.monotonic()
         p = subprocess.run(["strace", "-qq", "-f", "-e", "trace=execve,execveat,open,openat,openat2",
@@ -76,9 +79,10 @@ def check(checkout, strict, codecs, https):
         imports(stage/"ready.wasm", {})
         print(f"registered cold builds {time.monotonic()-start:.3f}s", sorted(tools))
         native_audit.static_elf(stage/"probe.elf")
+        test = "test_shard_sockets.py" if sockets else "registered_kv.py"
         subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
-                        "gate", dd.ROOT/"integration/registered_kv.py",stage,tree],
-                       cwd=work,check=True,timeout=100)
+                        "gate", dd.ROOT/"integration"/test,stage,tree],
+                       cwd=work,check=True,timeout=240 if sockets else 100)
         print("::warning::BLOCKED full native DD after SQL, completion and guest registration", ", ".join(missing))
         if strict:
             raise SystemExit(1)
@@ -92,8 +96,11 @@ if __name__ == "__main__":
     parser.add_argument("--check-blocker", action="store_true")
     parser.add_argument("codecs", type=Path, nargs="?")
     parser.add_argument("--https", type=Path)
+    parser.add_argument("--sockets", action="store_true")
     args = parser.parse_args()
-    if args.https is not None and args.codecs is None:
+    if args.sockets and not args.check_blocker:
+        parser.error("--sockets requires --check-blocker for the disposable fixture")
+    if (args.https is not None or args.sockets) and args.codecs is None:
         parser.error("required: codecs checkout")
     if args.codecs is None and not args.check_blocker:
         parser.error("required: codecs checkout")
@@ -101,4 +108,4 @@ if __name__ == "__main__":
         print("::notice::L51 encoder registration NOT RUN. Guest-only negative control.")
     if args.https is None:
         print("::notice::Managed HTTP registration NOT RUN. Use --https for the composed gate.")
-    check(args.checkout, not args.check_blocker, args.codecs, args.https)
+    check(args.checkout, not args.check_blocker, args.codecs, args.https, args.sockets)

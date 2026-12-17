@@ -68,6 +68,12 @@ def bind(host):
         let native = local_guest(key);
         var module = wrt::ModuleHandle {};
 """)
+    # Closing a suspended instance also retires its continuation. Leaving
+    # waiting set would feed the next fresh request into the resume branch.
+    host = replace(host, "fn retire_native(io: ScriptIO&) {", """fn retire_native(io: ScriptIO&) {
+    io.waiting = false;
+    io.scheduled_read = false;
+    io.fuel = 0;""")
     # Keep the generation's template references until the last join.
     drop = "    while script_cache.modules.len > 0 { script_remove(script_cache.modules.len-1); }"
     host = replace(host, drop, "")

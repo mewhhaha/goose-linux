@@ -215,3 +215,16 @@ the same ticket, a sampled version and an abort discriminator. The
 observer, pin and active lease stay inside the process. Never infer
 multi-shard commit, isolation across a concurrent writer during a batch,
 or post-sync reconciliation from this read-only test.
+
+## L55 scheduler handoff
+
+Use the [0febbd8 owner](https://github.com/mewhhaha/goose-sqlite/tree/0febbd826e4d1073704b38f09e74f9db339af36f)
+for stamped inboxes and reconciliation. One generation owns the queue
+namespace. Match lane, serial and connection handle before delivery.
+Disconnect after dispatch marks a draining lease. Only its completion
+frees the lease. Discard cancelled data and retire the native wait, fuel
+and scheduled read before reusing that slot. The independent Memory pin
+must remain unavailable throughout cancellation until result retirement.
+A dead process worker invalidates all queues in this generation, including
+work on surviving shards. Reopen and compare both possible revisions
+without retrying the write. See L55 for the limits of supervisor recovery.

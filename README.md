@@ -228,3 +228,44 @@ same storage owner from a compiled atomic callback and a second reader.
 [Linux L54](SPEC.md#l54--compose-the-managed-https-and-lazy-sqlite-providers)
 adds `--https ../goose-https` to the strict DD command. Five WebCrypto
 imports remain unresolved in that configuration.
+
+[L55](SPEC.md#l55--disconnect-and-uncertain-commit-across-dd-shards)
+adds the paired socket and worker-loss command. The staged selector tests
+compiled requests against concurrent shards and sends owner-encoded gzip
+replies. The full executable remains blocked on five WebCrypto imports.
+
+### Clean local workflow replay
+
+On Linux x86-64 with the workflow prerequisites and PyYAML available,
+execute the direct job's shell steps from a clean archive of a reviewed
+commit. Run from the repository root. Each profile gets its own build
+directory. This uses preinstalled system tools and no GitHub Actions.
+Private integrations remain visibly off in this default replay. Run the
+paired commands in SPEC.md separately with authorized checkouts.
+
+```sh
+set -eo pipefail
+for opt in -O0 -O2; do
+  out=$(mktemp -d)
+  git archive HEAD | tar -C "$out" -xf -
+  (
+    cd "$out"
+    export GOOSE_OPT="$opt" GOOSEW_DAEMON=0
+    python3 - <<'PY'
+import os, subprocess, yaml
+with open(".github/workflows/test.yml") as f:
+    steps = yaml.safe_load(f)["jobs"]["direct"]["steps"]
+for step in steps:
+    script = step.get("run", "")
+    if not script or script.startswith("sudo apt"):
+        continue
+    env = dict(os.environ, **dict.fromkeys(step.get("env", {}), "0"))
+    subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True)
+PY
+  )
+done
+```
+
+The local replay may reuse hash-verified tool archives from build/
+and a preinstalled environment matching the workflow dependencies.
+A successful replay does not verify hosted scheduling or private jobs.
