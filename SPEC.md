@@ -779,3 +779,46 @@ snapshot up to 16 MiB. The reader scans history per active key. Production
 still needs transactional statement execution, online updates and the
 remaining host imports in L23. This gate exercises neither private HTTP
 deployment nor a live database. Keep SQL execution in goose-sqlite.
+
+## L26 — stock DD deployment and rollback into the direct restart path
+
+Run both profiles with the L25 checkout and a separate verified stock
+server. Only the test oracle uses native host libraries.
+
+```sh
+for opt in -O0 -O2; do
+  GOOSEW_DAEMON=0 GOOSE_OPT=$opt python3 integration/test_handoff.py ../goose-sqlite /path/to/stock/out/dd_server || exit 1
+done
+```
+
+The pinned Debian 13 oracle from goose-codecs C27 has SHA256
+`38ab9ebcaff9c8696d4026b0a59167ed4518f2dcd498faa689808e5cb3a86179`.
+Rebuild from the same DD ca6dff2 archive as L23 in an isolated directory
+with the verified goosew v2026.6-2 binary in GOOSEW, GCC 14.2, pkg-config,
+SQLite 3.46.1, libcurl 8.14.1, OpenSSL 3.5.7 and DD's stock compression
+headers. Run `GOOSEW_DAEMON=0 DD_BUILD_NATIVE_GUEST=0 CC=gcc DD_FAST=0 ./build.sh server`.
+The complete stock builder is reference() in private goose-codecs
+integration/bench_transport.py at 3c8aa3b. A different build digest
+fails the handoff. Keep the build in a separate directory from the
+candidate and its traced compiler inputs.
+
+Use only disposable data and loopback endpoints. Start the unmodified
+stock executable with native guest loading disabled. Use the actual
+private /v1/deploy endpoint to create two public versions and one
+hidden worker. Run /v1/admin/rollback with the first deployment ID.
+For both active versions verify public routing on the live stock server.
+Through the pinned stock SQLite Online Backup API copy the control
+database while DD is running and switch the **copy** to DELETE mode.
+Require both history rows and the expected active ID. Grant the L25
+ELF access only to the isolated directory containing this closed copy.
+Check its public response body, timer stream, hidden route and unchanged
+snapshot. The stock process owns all writes. Direct control requests,
+live WAL, serving during publication and native guest continuation
+support remain open. No external listener or persistent deployment
+is involved.
+
+Ordinary CI checks missing arguments and displays an explicit omission.
+A provisioned runner sets GOOSE_REQUIRE_DD_HANDOFF=1 as a repository
+variable with GOOSE_SQLITE and GOOSE_STOCK_DD local paths. That mode
+requires the command to run successfully. No wider repository access
+is needed than L25.

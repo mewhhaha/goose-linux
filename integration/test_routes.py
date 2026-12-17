@@ -116,25 +116,29 @@ def verify(elf, src):
     db.close()
 
 
+def paired(checkout, script, *extra):
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        src = full_dd.sources(work)
+        dd.install_tcp(src)
+        data = subprocess.check_output(["git", "-C", checkout, "archive", PIN, "sqlite.goose",
+                                        "sqlite/record.goose", "sqlite/create.goose", "scripts/reference.sh"])
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            archive.extractall(src, filter="data")
+
+        def check(elf):
+            subprocess.run(["bash", "-ec", 'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
+                            "gate", Path(script).resolve(), "--oracle", elf, src, *extra], cwd=src, check=True, timeout=180)
+
+        audit(build(src), check, large_host=True)
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("requires Python assertions")
     if len(sys.argv) == 4 and sys.argv[1] == "--oracle":
         verify(Path(sys.argv[2]), Path(sys.argv[3]))
     elif len(sys.argv) == 2:
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            src = full_dd.sources(work)
-            dd.install_tcp(src)
-            data = subprocess.check_output(["git", "-C", sys.argv[1], "archive", PIN, "sqlite.goose",
-                                            "sqlite/record.goose", "sqlite/create.goose", "scripts/reference.sh"])
-            with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-                archive.extractall(src, filter="data")
-
-            def check(elf):
-                subprocess.run(["bash", "-ec", 'source scripts/reference.sh && /usr/bin/python3 -B "$1" --oracle "$2" "$3"',
-                                "gate", Path(__file__).resolve(), elf, src], cwd=src, check=True, timeout=180)
-
-            audit(build(src), check, large_host=True)
+        paired(sys.argv[1], __file__)
     else:
         raise SystemExit("REQUIRED usage: python3 integration/test_routes.py /path/to/private/goose-sqlite")

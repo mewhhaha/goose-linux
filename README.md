@@ -171,3 +171,7 @@ gate fails while the complete server still needs unsupported imports.
 With read-only access to the pinned private goose-sqlite revision,
 `python3 integration/test_routes.py ../goose-sqlite` tests DD's actual
 restore, public routing and streaming over immutable SQLite backups (L25).
+
+For a control database produced by stock DD, see the [offline handoff
+test](integration/test_handoff.py) and L26 in SPEC.md. This checks both
+activation and rollback using the stock oracle in a temporary directory.
