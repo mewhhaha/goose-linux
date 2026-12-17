@@ -202,7 +202,7 @@ def stock_memory(root, keys):
                 for i in range(1,count+1)]
 
 
-def stock(root,active,history):
+def stock(root,active,history,*,worker="fixture"):
     # Discard the shared index. Prove that an independent first owner
     # recovers the intended rows without touching the next server's files.
     with tempfile.TemporaryDirectory() as tmp:
@@ -216,7 +216,7 @@ def stock(root,active,history):
             with closing(sqlite3.connect(dst)) as db:
                 assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                 if basename == "control.db":
-                    assert db.execute("SELECT worker_name,deployment_id FROM active_deployments").fetchall() == [("w",active)]
+                    assert db.execute("SELECT worker_name,deployment_id FROM active_deployments").fetchall() == [(worker,active)]
                     assert dict(db.execute("SELECT deployment_id,source FROM deployments")) == history
                 else:
                     assert db.execute("SELECT count(*) FROM cache_entries").fetchone() == (0,)
@@ -328,7 +328,7 @@ def run(elf,work):
             assert first != second
             route(port,"second")
         history = {first:deployment("first")["source"],second:deployment("second")["source"]}
-        stock(root,second,history)
+        stock(root,second,history,worker="w")
         stock_memory(root,["first"])
         with launch(elf,root) as (port,post,proc):
             route(port,"second")
@@ -352,13 +352,13 @@ def run(elf,work):
                         assert observed == steady, (observed,steady)
             print("PASS six further warm rollbacks, stable supervisor fds and anonymous code bytes",
                   len(steady[0]),sum(steady[1]),flush=True)
-        stock(root,first,history)
+        stock(root,first,history,worker="w")
         stock_memory(root,["first","second"])
         with launch(elf,root) as (port,_,proc):
             route(port,"first")
             workers(proc)
             replay(port)
-        stock(root,first,history)
+        stock(root,first,history,worker="w")
         stock_memory(root,["first","second"])
         print("PASS deployed Memory, lost response, both receipts and stock shard recovery",flush=True)
         print("PASS authenticated warm deployment, drain, rollback, reset, restart and stock reopen",flush=True)

@@ -1969,3 +1969,71 @@ anonymous executable bytes at each repeated first-route observation.
 The same per-profile ELF passed the admitted JS and WebCrypto checks.
 Cold builds took 27.679 seconds at -O0 and 53.855 seconds at -O2. These
 figures cover local concurrent testing only.
+
+## L62 — persistent JavaScript and overflow rejection
+
+Run the README `--persist --exercise-js` command in both profiles. Use
+the unmodified [D39 deployment oracle](https://github.com/mewhhaha/goose-https/blob/bd0a340167ffc76c9d51b53e12c6bd4bc18a96f8/tests/dd/deployed.py)
+and its `register_store.py` in the temporary source tree. The same
+instrumented DD server digest is required for the CLI, L60–61, D39
+and the registered JS, DNS and WebCrypto tests. Use separate disposable
+directories for independent deployments. The admission writer and
+independent oracles are separate processes. No stock implementation
+is linked into the server.
+
+| Input | Exact revision or oracle |
+| --- | --- |
+| goose-https | bd0a340167ffc76c9d51b53e12c6bd4bc18a96f8 |
+| goose-sqlite | 8fa7fe63c8d2020500cadd0c72423470145920b8 |
+| goose-codecs | 95ad733dc568297299f85fda188fe53e69a72ba6 |
+| DD | ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae |
+| Independent JS | Node 24.22.3 with OpenSSL 3.5.9 |
+| Independent database | SQLite 3.46.1 from the pinned SQLite reference script |
+
+The D39 upstream comparison used Linux 2e6084b. Here retain the same
+private dependency pins and exercise that registration on the newer
+L61 scheduler. The D39 observer reads worker `fixture`. L60 reads
+worker `w`. Both require the exact active ID, full source history and
+integrity checks on independent copies after shutdown.
+
+1. Use signed disposable policy 7 for the permanent fixture worker only.
+   Require matching instance and realm and restrict outbound traffic to
+   fixture.test:8443. Call the actual listeners. Reject bad credentials,
+   wrong-worker rollback, mixed DNS answers, invalid certificates and
+   replaced work. Compare the verified gzip body, digest and HMAC with
+   the Node reference. Require fresh keys on replacement and restart.
+2. Preserve the exact `deployed.mjs` bytes (SHA256
+   4df1a7a7ed1d0df54ebf5af5c389f7af1c9c5ae5eb1c670fe0177c0cb6139c0d).
+   With the version declaration, the first and second source lengths
+   are 1510 and 1511 bytes. Both deployments must succeed. Before
+   deploying the second, append a newline, two slashes and 4096 x bytes
+   to a copy. Require HTTP 503 for those 5610 source bytes, the prior
+   active version and the existing in-memory HMAC key. Reject any extra
+   durable history row. This pin cannot write a deployment requiring
+   overflow pages. Record layout, configuration and page occupancy
+   matter. These lengths do not define a general source limit.
+3. Roll back to the original ID during an incomplete TLS response.
+   Require upstream closure, HTTP 500 with `deployment replaced` on the
+   superseded request, no replay and a fresh first-version heap. Restart
+   again and revoke during another incomplete response. Both peers close,
+   all children join and stock recovery must still select the first ID.
+
+The Linux direct CI job selects Node only for the paired check. Keep
+GOOSE_REQUIRE_DD_HTTPS=1 and supply the L58 private paths to require it.
+Missing dependencies are a failure in that mode. No credentials are
+provisioned here. This remains a closed fixture with test authorities
+and fixed assignment. Arbitrary uploads, production key custody,
+deployment authorization, hostile policy rollback, crash-safe recovery
+from owner loss and independent security review remain release gates.
+
+Local direct goosew → wtime-aot runs passed both composed profiles and
+all 18 separate socket schedules per profile. The persistent command
+observed five fresh JS key checks, 39 invalid or unpinned DNS denials,
+eight authenticated in-flight Scriptw rotations and independent recovery
+of each fixture's databases. Registered build times include concurrent
+work. Each row identifies one server for the entire composed run.
+
+| Profile | Cold seconds | Unchanged server SHA256 |
+| --- | ---: | --- |
+| -O0 | 29.247 | eb96657ae5ca1cda44f5f19f228e6daf2fe4da18073f0ec78e7bb2dc46acb8bd |
+| -O2 | 66.718 | ceb06dbd561983d00305ee3d5421fa374edd5b3c43c4807e87756b4698b7ffe2 |

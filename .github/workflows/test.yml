@@ -105,6 +105,11 @@ jobs:
             1) python3 integration/full_dd_native.py --check-blocker "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" ;;
             *) exit 1 ;;
           esac
+      - name: Install the independent deployed JS oracle when paired
+        if: vars.GOOSE_REQUIRE_DD_HTTPS == '1'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
       - name: Require registered DD link, SQL dispatch and instrumented JS when paired
         env:
           GOOSE_REQUIRE_DD_HTTPS: ${{ vars.GOOSE_REQUIRE_DD_HTTPS || '0' }}
@@ -114,7 +119,7 @@ jobs:
           if python3 integration/full_dd_native.py . . --https . --check-blocker >link.log 2>&1; then exit 1; fi
           grep -F 'requires a successful link' link.log
           case "$GOOSE_REQUIRE_DD_HTTPS" in
-            0) echo '::notice::L54 through L61 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
+            0) echo '::notice::L54 through L62 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
             1)
               set -- "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" --https "${GOOSE_HTTPS:?private checkout required}"
               python3 integration/full_dd_native.py "$@" --sockets

@@ -72,6 +72,8 @@ def check(args):
             import live_registered
             (work/"persistent-test").touch()
             live_registered.install(tree)
+            if exercise:
+                http_registration.wire_store(work,tree)
         if callbacks:
             (work/"callback-test").touch()
         trace = work/"compile.trace"
@@ -106,7 +108,7 @@ def check(args):
                                 "gate", dd.ROOT/"integration/live_registered.py",server],
                                cwd=work,check=True,timeout=180)
             if exercise:
-                http_registration.exercise_js(work,server)
+                http_registration.exercise_js(work,server,persist=persist)
             assert sha256(server.read_bytes()).hexdigest() == fingerprint
             print("Unchanged registered DD server SHA256",fingerprint,flush=True)
         if sockets or callbacks:

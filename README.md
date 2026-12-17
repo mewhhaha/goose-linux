@@ -215,8 +215,9 @@ paths to include first deployment, recovery and rollback.
 
 ## Registered native DD
 
-[L59–61](SPEC.md#l61--repeated-warm-rollback-and-template-retirement)
-require three private histories. Run on Linux x86-64 from this checkout.
+[L59–62](SPEC.md#l62--persistent-javascript-and-overflow-rejection)
+require private histories for SQLite, codecs and HTTPS. Run on Linux
+x86-64 with Node 24.22.3 (OpenSSL 3.5.9) for the independent D39 oracle.
 
 ```sh
 export GOOSEW_DAEMON=0 GOOSE_OPT=-O2
@@ -230,8 +231,12 @@ python3 integration/full_dd_native.py "$@" --callbacks
 The first command requires a complete registered static ELF and checks
 its real CLI. The second uses an instrumented executable with disposable
 storage grants, authenticated deploy, public response reset and restart,
-then runs the closed HTTPS/JS cases on the same binary. The remaining
-commands check the separate SQL dispatch and compiled callback entries.
+then exercises the D39 deployed JS worker and closed HTTPS/JS cases on
+the same binary. D39 requires its 1510 and 1511-byte fixture sources to
+succeed. Its 5610-byte source needs an overflow record and must return
+503 with the first version and warm key intact. These are exact examples,
+not universal size thresholds. The other commands check separate SQL
+dispatch and compiled callback entries.
 
 The persisted command requires a warm authenticated replacement and
 rollback, with an old gzip response draining or resetting first. It
