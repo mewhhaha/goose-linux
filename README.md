@@ -14,26 +14,27 @@ before considering production use.
 
 ## Benchmarks against stock DD
 
-**The result depends on the request.** In the release run, the Scriptw
-point read took 1.751 ms at p95 versus 11.014 ms for stock DD. The default
-JS snapshot took 19.706 ms versus 5.685 ms. The largest gap was the KV
-list at 128.856 ms versus 10.509 ms.
+**Scriptw point reads beat stock DD in both profiles.** The default JS
+snapshot and late-cursor KV list still take longer. In release the new
+text path brought JS snapshot p95 down from 28.617 to 21.545 ms in the
+sequential series. Stock took 6.838 ms. The improvement varied under
+competing load, including a p95 regression in the concurrent repeat.
 
-These are **whole DD requests** over loopback. They include guest execution,
-storage and scheduling. They cannot isolate the cost of Linux syscalls.
-Both servers used copies of the same stock-created databases. A stock
-reader pinned 33 write-ahead log (WAL) frames per shard. Each row covers
-31 warm HTTP requests with checked results and status 200. Lower is better.
-Each chart starts at zero and uses its own scale.
+These are **whole DD requests** over loopback, including guest execution,
+storage and scheduling. Both servers used copies of the same stock-created
+databases. A stock reader pinned 33 write-ahead log (WAL) frames per shard.
+Each pair shows **Goose / stock DD** over 124 checked warm requests.
+Latency is lower-is-better. Sequential rate excludes validation time between
+requests. Each chart starts at zero and uses its own scale.
 
-| Request | Goose build | Goose p50 (ms) | Stock p50 (ms) | Goose p95 (ms) | Stock p95 (ms) |
-|---|---|---:|---:|---:|---:|
-| Scriptw point | Fast `-O0` | 2.094 | 8.840 | 3.414 | 13.643 |
-| Scriptw point | Release `-O2` | 1.624 | 7.755 | 1.751 | 11.014 |
-| JS snapshot | Fast `-O0` | 19.238 | 4.557 | 32.401 | 8.253 |
-| JS snapshot | Release `-O2` | 13.537 | 4.496 | 19.706 | 5.685 |
-| JS KV list | Fast `-O0` | 48.337 | 9.313 | 104.029 | 10.659 |
-| JS KV list | Release `-O2` | 35.860 | 9.277 | 128.856 | 10.509 |
+| Request | Build | p50 (ms) | p95 (ms) | Sequential req/s |
+|---|---|---:|---:|---:|
+| Scriptw point | `-O0` | 2.197 / 8.673 | 3.15 / 12.004 | 420.92 / 80.37 |
+| Scriptw point | `-O2` | 1.835 / 7.69 | 2.481 / 13.081 | 532.27 / 80.66 |
+| JS snapshot | `-O0` | 16.468 / 5.576 | 24.775 / 8.295 | 56.32 / 159.87 |
+| JS snapshot | `-O2` | 14.136 / 4.476 | 21.545 / 6.838 | 65.57 / 212.64 |
+| JS KV list | `-O0` | 51.749 / 9.772 | 99.098 / 16.071 | 16.3 / 78.1 |
+| JS KV list | `-O2` | 38.484 / 11.084 | 71.724 / 30.065 | 21.83 / 65.6 |
 
 ### Reading a Memory field
 
@@ -42,36 +43,29 @@ return one value. Scriptw uses a point lookup. Default JS loads a snapshot
 for the callback. Stock DD ran with `DD_SCRIPTW_NATIVE=0`, so guest
 execution also differs on the Scriptw path.
 
-![Scriptw point read p95 in milliseconds. Goose versus stock DD was 3.414 versus 13.643 at O0 and 1.751 versus 11.014 at O2.](docs/benchmarks/scriptw-point.svg)
+![Scriptw · Memory point read p95, Goose versus stock DD. Fast -O0 3.15 versus 12.004 ms. Release -O2 2.481 versus 13.081 ms.](docs/benchmarks/scriptw-point.svg)
 
-![Default JS snapshot p95 in milliseconds. Goose versus stock DD was 32.401 versus 8.253 at O0 and 19.706 versus 5.685 at O2.](docs/benchmarks/js-snapshot.svg)
+![Default JS · Memory snapshot p95, Goose versus stock DD. Fast -O0 24.775 versus 8.295 ms. Release -O2 21.545 versus 6.838 ms.](docs/benchmarks/js-snapshot.svg)
 
 ### Listing 10 keys after a late cursor
 
 The JS request scans after `k090000` among 100,000 keys across 32 shards.
-The chart uses the ordinary storage path. The separate **opt-in** synchronous
-scope measured 63.171 ms at p95 in fast and 39.456 ms in release. Its
-read mark ends before delivery. Repeated runs have yet to establish a
-consistent tail-latency benefit.
+The ordinary route read 917,504 base bytes and 5,711,664 WAL bytes per
+warm request. Stock issued no measured reads in that window. The separate
+[opt-in scope](L80.tsv) ends before delivery and stays out of these results.
 
-![Ordinary KV list p95 in milliseconds. Goose versus stock DD was 104.029 versus 10.659 at O0 and 128.856 versus 10.509 at O2.](docs/benchmarks/kv-list.svg)
+![Default JS · Late-cursor KV list p95, Goose versus stock DD. Fast -O0 99.098 versus 16.071 ms. Release -O2 71.724 versus 30.065 ms.](docs/benchmarks/kv-list.svg)
 
 ### Reproducing the comparison
 
-The [L80 measurements](L80.tsv) predate the L81 cancellation changes.
-Use the `indexed` and `stock` rows for the charted comparison. The file
-also records first requests, one-frame runs, separately traced I/O and
-historical error controls. Stock was measured alongside each build.
-The profile flags apply only to Goose. Shared-host timings can vary.
-
-* Linux `c1ad6790b9913771e04dd4d1014430eddfbd49ee` used SQLite
-  `80d881be842827508e49fe9587f4e00c6d9c0988` and DD
-  `ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae`.
-* Follow the [matched DD commands](#matched-dd-read-costs) at that revision
-  with `GOOSE_OPT=-O0` and `GOOSE_OPT=-O2`. See the [workload](integration/read_cost.py),
-  [L80 executable hashes](SPEC.md#l80-local-verification) and
-  [shared tool and stock pins](L78.md#what-ran). Rebuilding requires the
-  pinned private provider histories and a separate stock DD executable.
+Use Linux `59b957553f2e76579678e624f21a0fe760f76497` and the
+[matched commands and provider pins](SPEC.md#matched-read-reproduction).
+The [L82 data](L82.tsv) include the previous L81 build, the published
+[L80 control](L80.tsv), stock and the staged candidate with executable
+hashes, read counts and both series. Charts use the series that ran the
+two profiles sequentially. Both runs shared the machine with other work.
+The build flags apply only to Goose. See the [benchmark driver](integration/bench_reads.py)
+and [stock toolchain](L78.md#what-ran).
 
 ## Run
 

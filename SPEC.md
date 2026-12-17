@@ -2848,3 +2848,42 @@ dd_db_query calls. SQL includes crossing the owner boundary. Medians
 from eleven warm turns exclude initial reads. These observations cannot
 separate syscall time or storage CPU from scheduling. Never use a
 diagnostic executable for the HTTP series.
+
+### L82 observed responses
+
+[L82.tsv](L82.tsv) records EPYC 9V74 runs on CPUs 0,1 for fast and
+2,3 for release. `published` is the L80 binary, `before` the L81 code at
+e177d27417be170d6c86bb04757c4f31502a9fa3 and `candidate` the staged
+text change at 59b957553f2e76579678e624f21a0fe760f76497. Fresh builds
+via the CLI reproduced both candidate hashes. The first run overlapped
+the two profiles, the second ran them sequentially. Background work
+shared this host. Latency fluctuations in the Scriptw control cannot
+be attributed to the JS change. All four arms completed every read.
+Both profiles passed the separate Memory contract against stock.
+
+The sequential default snapshot median improved by 19.6% in fast and
+9.1% in release against L81. In the concurrent release run median
+improved by 3.9% but p95 increased from 24.434 to 29.142 ms. KV list
+p95 in sequential fast also increased from 79.117 to 99.098 ms.
+This is insufficient evidence of consistent tail-latency improvement.
+Compare the original L80 data directly with the published arm to
+see the variability of the same executable.
+
+Separate direct instrumentation on CPUs 0,1 and 1,2 respectively yielded
+the following component medians in milliseconds. Each pair is before /
+candidate. Components use independent medians and need not sum to the
+median end-to-end time.
+
+| Profile | Read | Guest | RPC residual | Bridge | SQL |
+|---|---|---:|---:|---:|---:|
+| -O0 | snapshot | 13.219 / 6.006 | 0.684 / 0.514 | 0.931 / 0.719 | 8.604 / 5.800 |
+| -O2 | snapshot | 6.700 / 6.287 | 0.504 / 1.034 | 0.483 / 0.890 | 4.256 / 7.067 |
+| -O0 | list | 1.229 / 1.122 | 0.955 / 0.893 | 0.181 / 0.192 | 48.667 / 46.244 |
+| -O2 | list | 1.545 / 1.486 | 1.049 / 0.985 | 0.122 / 0.130 | 36.070 / 36.366 |
+
+On 80d881b the ordinary 33-frame list issued 224 base
+reads totaling 917504 bytes and 1554 WAL reads totaling 5711664 bytes
+per warm request. This is 42 complete WAL prefix scans over 32 shards.
+The JS change leaves those counts unchanged. Stock showed zero read
+calls in that warm window. Keep mmap accounting separate and validate
+the entire committed prefix within the original reader lifetime.

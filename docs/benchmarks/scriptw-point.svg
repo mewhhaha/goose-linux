@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="298" viewBox="0 0 960 298" role="img" aria-labelledby="title description">
 <title id="title">Scriptw · Memory point read</title>
-<desc id="description">L80, wall latency over 31 warm HTTP requests. Fast -O0 Goose 3.414 ms, Stock DD 13.643 ms. Release -O2 Goose 1.751 ms, Stock DD 11.014 ms.</desc>
+<desc id="description">Scriptw · Memory point read p95, Goose versus stock DD. Fast -O0 3.15 versus 12.004 ms. Release -O2 2.481 versus 13.081 ms.</desc>
 <rect width="960" height="298" rx="16" fill="#0b1830"/>
 <g font-family="DejaVu Sans, Arial, sans-serif" fill="#f4f8ff">
 <text x="27" y="38" text-anchor="start" font-weight="700" font-size="25" fill="#f4f8ff">Scriptw · Memory point read</text>
@@ -18,18 +18,18 @@
 <text x="826.0" y="282" text-anchor="middle" font-weight="400" font-size="15" fill="#c0d0e7">16</text>
 <text x="27" y="129" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">Fast -O0</text>
 <text x="278" y="113" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
-<rect x="295" y="93" width="113.302" height="24" rx="4" fill="#36e4ff"/>
-<text x="932" y="112" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">3.414</text>
+<rect x="295" y="93" width="104.541" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="112" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">3.15</text>
 <text x="278" y="145" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
-<rect x="295" y="125" width="452.777" height="24" rx="4" fill="#ffad45"/>
-<text x="932" y="144" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">13.643</text>
+<rect x="295" y="125" width="398.383" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="144" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">12.004</text>
 <path d="M27 164 H934" stroke="#30455f"/>
 <text x="27" y="212" text-anchor="start" font-weight="700" font-size="17" fill="#f4f8ff">Release -O2</text>
 <text x="278" y="196" text-anchor="end" font-weight="700" font-size="17" fill="#36e4ff">Goose</text>
-<rect x="295" y="176" width="58.111" height="24" rx="4" fill="#36e4ff"/>
-<text x="932" y="195" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">1.751</text>
+<rect x="295" y="176" width="82.338" height="24" rx="4" fill="#36e4ff"/>
+<text x="932" y="195" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">2.481</text>
 <text x="278" y="228" text-anchor="end" font-weight="700" font-size="17" fill="#ffad45">Stock DD</text>
-<rect x="295" y="208" width="365.527" height="24" rx="4" fill="#ffad45"/>
-<text x="932" y="227" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">11.014</text>
+<rect x="295" y="208" width="434.126" height="24" rx="4" fill="#ffad45"/>
+<text x="932" y="227" text-anchor="end" font-weight="700" font-size="18" fill="#f4f8ff">13.081</text>
 </g>
 </svg>
