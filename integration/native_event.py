@@ -5,7 +5,7 @@ from event_loop import block, replace, cut
 from dd import ROOT
 
 
-def install(tree, src):
+def prepare_driver(tree, src):
     # The native driver surfaces imports as numbered events. Reject any
     # attempt to use the ordinary callback path for these definitions.
     # Only the build-time decoder reads the large trusted host. No
@@ -13,6 +13,12 @@ def install(tree, src):
     linker = tree / "src/c_api_link.goose"
     linker.write_text(replace(linker.read_text(), "let limits = wtype::limits_default();",
                               "var limits = wtype::limits_default(); limits.max_instructions = 16000000;"))
+    # compile_x64_with_linker can emit a trap for an unrecognized
+    # import. Reject those up front, including for the full DD selector.
+    guard = (ROOT/"integration/import_guard.goose").read_text()
+    linker.write_text("import aot.standalone_imports;\nimport aot.options;\nimport aot.x64_process;\n"+
+                      replace(linker.read_text(), "    check(waot::compile_x64_with_linker(",
+                              guard+"    check(waot::compile_x64_with_linker("))
     api = tree / "src/c_api/linker.goose"
     s = api.read_text()
     s = replace(s, "export fn wtime_linker_define_func(", "fn define_dd_event(")
@@ -39,6 +45,11 @@ export fn gl_interrupt(lane: i64) -> i64 {
     return gl_lane_word(lane);
 }
 """)
+
+
+def install(tree, src):
+    prepare_driver(tree, src)
+    dest = tree / "src/guest"
     (tree / "src/scriptw").symlink_to(src / "scriptw")
     for path in src.glob("dd_*.js"):
         shutil.copyfile(path, dest / path.name)

@@ -33,6 +33,18 @@ def compile_and_audit(work, restart=False, *, bridge=False, event=False, event_s
                     "-s", "1024", "-o", trace, sys.executable, ROOT / "integration/native_build.py", work,
                     *(["--restart"] if restart else ["--bridge"] if bridge else ["--event"] if event else [])],
                    env=dict(os.environ, GOOSEW_DAEMON="0"), timeout=300, check=True)
+    seen = check_compiler(trace)
+    wasm = work / "native.wasm"
+    elf = work / "native.elf"
+    if wasm.read_bytes()[:8] != b"\0asm\1\0\0\0":
+        raise AssertionError("missing direct module")
+    static_elf(elf)
+    print("DD native guest host", f"cold {time.monotonic()-start:.3f}s", wasm.stat().st_size,
+          "Wasm bytes", elf.stat().st_size, "ELF bytes", sorted(seen))
+    return elf
+
+
+def check_compiler(trace):
     seen = set()
     for line in trace.read_text().splitlines():
         if "execveat(" in line or re.search(r'\bopen(?:at2?)?\(.*"[^"]+\.(?:a|o|obj|c|cc|cpp|s|S)"', line):
@@ -43,11 +55,4 @@ def compile_and_audit(work, restart=False, *, bridge=False, event=False, event_s
     if seen-{"python3", "curl", "goosew", "sh", "mkdir", "wtime-aot", "linker"} or not {
             "goosew", "wtime-aot", "linker"} <= seen:
         raise AssertionError(seen)
-    wasm = work / "native.wasm"
-    elf = work / "native.elf"
-    if wasm.read_bytes()[:8] != b"\0asm\1\0\0\0":
-        raise AssertionError("missing direct module")
-    static_elf(elf)
-    print("DD native guest host", f"cold {time.monotonic()-start:.3f}s", wasm.stat().st_size,
-          "Wasm bytes", elf.stat().st_size, "ELF bytes", sorted(seen))
-    return elf
+    return seen

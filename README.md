@@ -212,3 +212,9 @@ loop. Full DD worker ownership remains an open integration gate.
 [Shared core](SPEC.md#l47--multiplexed-native-turns-on-the-dd-core-inbox)
 tests two DD lanes on one native executor. Pass `--core` before the L43
 paths to include first deployment, recovery and rollback.
+
+[Registered native DD](SPEC.md#l48--registered-scriptw-lifecycle-and-strict-native-server-link)
+uses the same owner in a compiled Scriptw probe and the actual server
+build. Run `python3 integration/full_dd_native.py ../goose-sqlite`
+for the strict gate. It currently blocks on 14 HTTP, crypto and encoder
+imports before producing a server ELF.

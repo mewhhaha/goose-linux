@@ -16,7 +16,7 @@ WT = "b7bbde582cb0343fb404662cf60cf46708744858"
 SHA = "f87b98eaee971505eb8068b0c09de28feec996050d3394bff3360b1635346512"
 
 
-def adapt(src, tree, restart):
+def prepare_driver(src, tree):
     # Keep the private native pointer resolver inside one audited build.
     # Start at the standalone _start export exactly once, with no DSO init.
     linker = tree / "src/c_api_link.goose"
@@ -30,6 +30,11 @@ def adapt(src, tree, restart):
 ''')
     dest = tree / "src/guest"
     shutil.copytree(src / "guest", dest)
+    return dest
+
+
+def adapt(src, tree, restart):
+    dest = prepare_driver(src, tree)
     driver = dest / "driver.goose"
     text = driver.read_text()
     # Closed workers require no C callback or import dispatch. Their linker
@@ -78,7 +83,7 @@ def adapt(src, tree, restart):
         (dest / filename).write_text(text)
 
 
-def compile_host(work, restart, bridge=False, event=False):
+def compile_host(work, restart, bridge=False, event=False, *, server=None, lower=None):
     dd = work / ("dd-"+REV)
     build.unpack(work)
     source = OUT / (SHA + ".tar.gz")
@@ -95,7 +100,13 @@ def compile_host(work, restart, bridge=False, event=False):
         a.extractall(work, members=[m for m in a if m.name.startswith(
             (f"wtime-{WT}/src/", f"wtime-{WT}/scripts/"))], filter="data")
     tree = work / ("wtime-"+WT)
-    adapt(dd / "src", tree, restart)
+    if server is not None:
+        import full_guest
+        prepare_driver(server, tree)
+        build.install_runner_bindings(tree)
+        full_guest.install(tree, server)
+    else:
+        adapt(dd / "src", tree, restart)
     if event:
         import native_event
         build.install_runner_bindings(tree)
@@ -115,11 +126,29 @@ def compile_host(work, restart, bridge=False, event=False):
                 "--cache-dir", str(cache), build.OPT, "-o", str(work/name)]
 
     w.build_linux_host(goosew, flags("native.wasm", 4194304), "guest/dd_host.goose")
-    w.build_goose(goosew, "src/c_api_link.goose", flags("linker.wasm", 4194304 if event else w.AOT_PAGES))
+    if server is not None:
+        from event_loop import block
+        wasm = (server/"dd_wasm.goose").read_text()
+        compiler = block(wasm,"const READABLE_JS:","var g_pool_wasm") + block(wasm,"fn scriptw_compile(","const DD_LOG")
+        compiler = compiler.replace('embed_file("dd_', 'embed_file("guest/dd_')
+        request = block((server/"dd_worker.goose").read_text(),"fn scriptw_request(","// --- Invoke a worker\x27s fetch")
+        (tree/"src/guest/registered_guest.goose").write_text(
+            (ROOT/"integration/registered_guest.goose").read_text()+request+compiler)
+        w.build_linux_host(goosew, flags("probe.wasm", 4194304), "guest/registered_guest.goose")
+        lower(work/"probe.wasm",work/"ready.wasm")
+    if lower is not None:
+        (work/"native.wasm").rename(work/"raw.wasm")
+        lower(work/"raw.wasm", work/"native.wasm")
+    w.build_goose(goosew, "src/c_api_link.goose", flags("linker.wasm", 4194304 if event or server is not None else w.AOT_PAGES))
     linker = work / "linker"
     subprocess.run([work / "wtime-aot", work / "linker.wasm", "--backend", "x64", "-o", linker], check=True)
     linker.chmod(0o700)
-    subprocess.run([linker, "--allow-files", ".", "--", "native.wasm", "native.elf"], cwd=work, check=True)
+    if server is not None:
+        subprocess.run([linker, "--allow-files", ".", "--", "ready.wasm", "probe.elf"], cwd=work, check=True)
+        (work/"probe.elf").chmod(0o700)
+    result = subprocess.run([linker, "--allow-files", ".", "--", "native.wasm", "native.elf"], cwd=work)
+    if result.returncode:
+        raise SystemExit(result.returncode)
     linker.unlink()
     (work / "linker.wasm").unlink()
     (work / "native.elf").chmod(0o700)

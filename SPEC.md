@@ -1302,7 +1302,7 @@ Each generation owns one scheduler mapping. The first 1024 bytes track
 workers, then eight aligned interrupt slots occupy separate cache lines.
 Worker startup inherits the mapping. Reuse is authorized only after a
 matched result. These operations do not confer ownership of native guest
-handles. The strict full executable now first requires
+handles. The L37 baseline without the private guest driver first requires
 `env.dd_guest_reset(i64,i64,i64,i64) -> i64`. OPEN, RESET, CLOSE,
 BYTES and STEP need the same authenticated executor-local owner. A raw
 pointer created after a fork in another worker cannot satisfy that ABI.
@@ -1420,8 +1420,7 @@ key and resolves an inherited template. DD's full script_load instead
 hands a newly created native handle to another worker, which may already
 have forked. L37 cannot register this owner as a global pointer resolver.
 The next gate must bind acquisition in the destination executor, including
-cache eviction, late cold loads and overlapping core lanes. Continue to
-reject full release at env.dd_guest_reset until that path is verified.
+cache eviction, late cold loads and overlapping core lanes. L48 covers immutable generations only and retains L37 as the negative control.
 
 ## L47 — multiplexed native turns on the DD core inbox
 
@@ -1459,3 +1458,59 @@ and the full admin path remain unverified. Replacing a generation is
 currently the only supported way to install new code on these cores.
 The release diagnostic stays fail-closed until full DD can guarantee
 the same ownership contract for a previously unseen deployment.
+
+## L48 — registered Scriptw lifecycle and strict native server link
+
+Use the L45 SQLite pin with the private native driver. Run once per
+profile with GOOSEW_DAEMON=0 and GOOSE_OPT=-O0 or -O2 on Linux x86-64.
+
+```sh
+python3 integration/full_dd_native.py --check-blocker ../goose-sqlite
+python3 integration/full_dd_native.py ../goose-sqlite
+```
+
+The first invocation requires a successful registered guest probe and
+the exact negative full-server diagnostic. GOOSE_REQUIRE_SQLITE=1
+includes it in the paired matrix. The second is the strict gate and
+**must currently exit 1**. Do not enable release on a change in imports
+or a newly emitted ELF. Require a real serve, publication and recovery
+test first. Keep L37 as the baseline without this private linker.
+
+* Build a fresh archive of the actual DD server and a separate executable
+  using the same Scriptw host, compiler, SQL registration and Linux bindings.
+  Check both memory64 modules and all 22 SQL providers. Trace compilation
+  and audit the probe ELF separately. Reject missing external functions
+  before the private linker can emit a trap in their place.
+* Use immutable modules and the L46 owner. Synchronous validation must
+  complete and join before another template is installed. Dispatch both
+  modules through the actual submitter into one shared core, resolving a
+  local instance after dequeue. Alternate the two lanes and switch module
+  every four calls. Require 32 parsed responses, no shared JS mutations,
+  no dirty tail in a 2 MiB allocation, denial of late compilation, empty
+  template and handle tables, joined children and completion shutdown.
+  Keep L46's explicit memory regrowth and L47's suspended eviction,
+  interruption and stale-message tests as separate requirements.
+* The process selector removes DD's local observer cache. Issuing the
+  normal scheduler operation avoids borrowing a connection after fork.
+  A diagnostic build measured a 1,561,007-byte validation capture with
+  the SQL registry reachable and 1,155 bytes after removing that path.
+  Keep the 256 KiB startup and 64 KiB queue caps. The probe verifies
+  registration and guest execution, not SQL traffic through worker queues.
+  Shared transactions, hot module admission after fork and cache and shard
+  provisioning still require dedicated consumer tests.
+
+Both profiles completed the probe. Local cold builds of both programs
+and the private linker, excluding SQL registration and archive staging,
+took 23.2 s and 47.9 s respectively under concurrent load. No server ELF
+was produced. The following imports remain. Arguments are all i64.
+Exact Wasm and linker signatures are checked in full_dd_native.py.
+
+| Group | Returns i64 | Returns i32 | No result |
+|---|---|---|---|
+| HTTP | http_perform(11), http_size(1), http_authority(4) | | http_take(3), http_cancel_set(2), http_close(0) |
+| Crypto | | evp_digest(5), evp_hmac(7), evp_gcm(12), evp_pbkdf2(8), evp_hkdf(9) | |
+| Encoding | dd_encoder_new(1), dd_encoder_write(6) | | dd_encoder_drop(1) |
+
+Implement these via typed owner interfaces. HTTP cancellation and
+encoder teardown must reach the process that owns the in-flight state.
+Never send an in-process library pointer to a previously forked worker.

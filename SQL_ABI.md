@@ -134,8 +134,8 @@ own tests. The registered symbols do not imply arbitrary SQL support.
 
 ## L37 — remaining full-server imports
 
-Run `python3 integration/full_dd_owner.py ../goose-sqlite` for the strict
-release gate. It currently exits nonzero. The paired CI diagnostic uses
+Run `python3 integration/full_dd_owner.py ../goose-sqlite` for the L37
+control without the native guest driver. Use L48 for the composed gate. It currently exits nonzero. The paired CI diagnostic uses
 `--check-blocker` and requires the precise failure below.
 
 Stage the L36 forwarders in the full prepared Scriptw tree. Lower the
@@ -172,3 +172,10 @@ route around the owner through the immutable backup reader. Full integration sti
 reconciliation across unacknowledged commits.
 Full DD path resolution also needs a safe directory capability for
 nested storage paths. L40 tests a single basename in a preopened directory.
+
+L48 uses the same read-only registration and exact 22 signatures with
+the private native driver. Local observer cache hits are disabled in the
+staged process selector. The event loop remains responsible for SQL and
+the worker must yield on reads. The registered worker test has no SQL
+traffic. Bring a real KV lookup, Memory release and cancellation through
+the scheduler before claiming cross-process observer parity.
