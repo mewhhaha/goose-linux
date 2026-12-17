@@ -2540,3 +2540,10 @@ guest compilation and static linking and exclude SQL owner preparation.
 | -O0 | indexed | 33.303 | 19fe4c928f580eb82d5dbe9f305b960c000a044a5ea58ba71364021180cb529b |
 | -O2 | control | 62.577 | b1329aea25f7adebbb5161b7f8d84481605df6e1cf4a7d5da42b210172fa0963 |
 | -O2 | indexed | 61.734 | 3539512fdee299251ccaf87e010ea6351a56c27b1ef022842e3310623d4a6687 |
+
+## L74 — stock Memory contracts
+
+The L73 read gate also requires the [L74 stock-export fixture](SQL_ABI.md#l74-memory-snapshot-handoff)
+and its default callback and compact point tests. The stock oracle must
+return HTTP 200 with the exact results. Track the two 500s separately as
+blocked. A change in response or listener health requires review.

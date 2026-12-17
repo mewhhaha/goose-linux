@@ -1,0 +1,105 @@
+"""Stock-generated Memory fixtures for DD and its SQLite provider. Disposable only."""
+from contextlib import ExitStack, closing
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import sys
+import tempfile
+
+import read_cost as io
+
+# Pin the exact projection, including the NULL-key revision row, independently
+# of the JS result. Do not implement it at the Linux boundary.
+QUERY = "SELECT NULL AS item_key,COALESCE((SELECT max_version FROM memory_meta WHERE worker=?1 AND binding=?2 AND entity_key=?3),0),NULL UNION ALL SELECT item_key,value,encoding FROM memory_state WHERE worker=?1 AND binding=?2 AND entity_key=?3 AND deleted=0 ORDER BY item_key"
+JS = '''export default {async fetch(req,env) {
+ const m=env.M.get("73");
+ let expired;
+ const result=await m.read(tx=>{
+   expired=tx;
+   const v=tx.get("k1000");
+   return [v,tx.get("k1000"),tx.get("absent"),tx.get("dead"),
+     tx.list({prefix:"k099",reverse:true,limit:2}),tx.list({limit:0}),tx.list().length];
+ });
+ let stale=false;
+ try {expired.get("k1000");} catch(e) {stale=e.message==="memory snapshot handle has expired";}
+ let sync=false;
+ try {await m.read(tx=>Promise.resolve(1));} catch(e) {sync=e.message==="memory.read callback must be synchronous";}
+ let thrown=false;
+ try {await m.read(tx=>{throw new Error("callback");});} catch(e) {thrown=e.message==="callback";}
+ const last=await m.read(tx=>tx.get("k0999"));
+ return Response.json([result,stale,sync,thrown,last]);
+}};'''
+
+
+def fixture(directory,stock,mode):
+    files = io.prepare(directory,stock,mode,1000)
+    assert files == ["shard-12.db"]
+    if mode=="default":
+        with io.stock(stock,directory) as (_,_,post):
+            post("/v1/deploy",dict(io.command(mode),source=JS))
+    path = directory/"data/state"/files[0]
+    with closing(sqlite3.connect(path)) as db,db:
+        db.execute("INSERT INTO memory_state VALUES(?,?,?,?,?,?,?,?)",
+                   ("w","M","73","dead",io.encoded(1),"v1",1,1))
+        rows = db.execute(QUERY,("w","M","73")).fetchall()
+        assert rows[0] == (None,1,None)
+        assert rows[1:] == [(f"k{i:04d}",io.encoded(i),"v1") for i in range(1,1001)]
+        assert db.execute(QUERY,("w","M","empty")).fetchall() == [(None,0,None)]
+        assert db.execute("PRAGMA integrity_check").fetchall()==[("ok",)]
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+        layout = db.execute("SELECT name,pagetype,count(*) FROM dbstat WHERE name LIKE '%memory_state%' GROUP BY 1,2 ORDER BY 1,2").fetchall()
+        assert (pages <= 128) == (mode=="compact")
+        assert {table for table,kind,_ in layout if kind=="internal"} == {
+            "memory_state","sqlite_autoindex_memory_state_1"}
+        print(mode,"pages",pages,layout,flush=True)
+    return path
+
+
+def verify(stock,elf):
+    assert sha256(stock.read_bytes()).hexdigest()==io.STOCK
+    name = io.value(1000).decode()
+    prev = io.value(999).decode()
+    page = [dict(key=f"k{i:04d}",value=io.value(i).decode()) for i in (999,998)]
+    expected = [[name,name,None,None,page,[],1000],True,True,True,prev]
+    for mode in ("default","compact"):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = fixture(root,stock,mode)
+            for reference,binary in ((True,stock),(False,elf)):
+                with tempfile.TemporaryDirectory() as copy, ExitStack() as servers, ExitStack() as readers:
+                    data = Path(copy)/"data"
+                    shutil.copytree(root/"data",data)
+                    readers.enter_context(io.pinned(data/"state"/db.name,33))
+                    port = servers.enter_context(io.serve(binary,data,reference,None))
+                    for _ in range(2):
+                        status,body=io.call(port,"read")
+                        if reference:
+                            assert status==200,body[:200]
+                            if mode=="default":
+                                assert json.loads(body)==expected,body[:180]
+                            else:
+                                assert body==name.encode()
+                        else:
+                            error = b"memory snapshot load failed" if mode=="default" else b"Memory operation failed"
+                            assert status==500 and error in body, (status,body[:180])
+                    assert io.call(port,"healthz")== (200,b'{"ok":true}')
+                    print(mode,"stock" if reference else "BLOCKED direct",status,flush=True)
+
+
+if __name__=="__main__":
+    if not __debug__ or sqlite3.sqlite_version!="3.46.1":
+        raise SystemExit("requires assertions and SQLite 3.46.1")
+    if len(sys.argv)==4 and sys.argv[1]=="--export":
+        stock,dest=map(Path,sys.argv[2:])
+        assert sha256(stock.read_bytes()).hexdigest()==io.STOCK
+        dest.mkdir()
+        for mode in ("compact","default"):
+            root=dest/mode
+            root.mkdir()
+            print(fixture(root,stock.resolve(),mode))
+        raise SystemExit(0)
+    if len(sys.argv)!=3:
+        raise SystemExit("requires pinned SQLite, stock DD and the registered server")
+    verify(*map(Path,sys.argv[1:]))

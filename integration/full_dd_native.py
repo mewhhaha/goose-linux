@@ -123,6 +123,9 @@ def check(args, revision, save=None):
                 assert sha256((save/revision).read_bytes()).hexdigest() == fingerprint
                 if revision == INDEXED:
                     subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -uB "$@"',
+                                    "memory",dd.ROOT/"integration/memory_contract.py",args.read_cost.resolve(),
+                                    save/INDEXED],cwd=work,check=True,timeout=100)
+                    subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -uB "$@"',
                                     "reads",dd.ROOT/"integration/read_cost.py",args.read_cost.resolve(),
                                     save/owner.OWNER,save/INDEXED],cwd=work,check=True,timeout=480)
         if sockets or callbacks:

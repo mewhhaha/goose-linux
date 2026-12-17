@@ -317,3 +317,44 @@ success. Close the new reader even on divergent evidence unless the owner
 already invalidated it. See L69 for the bounded subset and fixtures.
 Missing receipts, deletes and groups need independently validated
 provider evidence before this can cover them.
+
+## L74 Memory snapshot handoff
+
+Use `integration/memory_contract.py --export /absolute/path/to/stock/dd_server /new/disposable/directory`
+with the stock DD digest from integration/test_handoff.py and the
+SQLite 3.46.1 environment from the pinned SQLite scripts/reference.sh.
+The destination must be absent. The script generates synthetic data
+locally. Do not publish generated catalogs. For the real paired check
+use the README L73 command in both profiles. The generator and check
+share the same fixture function. The read test pins 33 WAL frames in a
+copy and releases all readers before stopping the server.
+
+Read `compact/data/state/shard-12.db` and `default/data/state/shard-12.db`
+with parameters ("w","M","73"). Stock integrity succeeds on both. They
+have the same Memory roots, with one internal and 51 leaf table pages,
+one internal and six leaf primary-key index pages. The compact file is
+69 pages here, below the image cutoff. The large file adds unrelated
+KV rows and occupies 230 pages. The compact Scriptw point request
+requires successful ordinary open, schema and floor checks before the
+existing point query. Do not special-case a leaf-only root.
+
+The default runtime uses DD ca6dff2's synchronous js_bridge op 5 and
+state_mem_load_snapshot_json projection (see the exact QUERY constant in
+integration/memory_contract.py). Require the revision row with SQL NULL,
+integer max_version and SQL NULL, followed by all 1000 live text keys in
+BINARY order, original structured BLOBs and v1 encoding. Exclude the
+tombstone. An absent entity yields only (NULL,0,NULL). Keep revision
+and all rows under one snapshot. DD emits the revision as decimal text
+and copies the rows before releasing the statement. The JS callback
+materializes the complete Map. A capped Scriptw page cannot stand in
+for this query.
+
+The stock callback checks repeated k1000, two missing values including
+the tombstone, reverse prefix listing, zero limit, full row count, expired
+handles, synchronous-only callbacks, exception propagation and a second
+read. Require the same result twice with the public listener healthy.
+At 5ab7253 the default request reports memory snapshot load failed and
+the compact point request reports Memory operation failed. Successful
+stock controls and explicit candidate errors do not establish parity.
+The SQLite owner owns both storage corrections. Update the expectations
+only after the actual candidate returns the validated stock results.
