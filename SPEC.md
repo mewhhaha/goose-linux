@@ -2558,3 +2558,23 @@ the launcher and close its socket before consuming abandoned_worker once.
 Join a positive result before issuing another grant. The worker must exit
 on first-packet EOF without opening storage. src/check.goose exercises an
 unreceived grant, exact join and empty second read in both direct profiles.
+
+### L76 — Survive single launcher loss in the staged persistent DD server
+
+The loop owns two clean templates, two cold reserves and four supervised
+SQL lanes. Start before listener, catalog and client acquisition. The
+first record assigns a role. A template remains in a single command loop
+across promotions. Only the active template receives supply requests.
+On loss, settle the L75 credit before promoting its peer and refilling
+the missing template. Committed or uncertain jobs keep their original
+evidence and are never resubmitted by this path.
+
+Run the registered persistent gate. In idle_replacement terminate each
+template separately and also the active one with a request queued after
+reserve exhaustion. Require the previously opened peer, unchanged active
+lane PIDs, the original Memory count, the replacement PID relationship,
+refill to 11 direct children, stable parent descriptors and mappings,
+stock storage inspection and clean shutdown. Test-only PID reporting
+requires --test-launcher. No simultaneous loss of both templates, startup
+loss, hung-process detection, loop crash recovery or migration of client
+sockets between loops is covered. This is Linux x86-64 process supervision.

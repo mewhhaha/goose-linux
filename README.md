@@ -315,3 +315,7 @@ A successful replay does not verify hosted scheduling or private jobs.
 [L56](SPEC.md#l56--grouped-memory-mutation-delivery-after-client-resets)
 extends the L55 command with grouped mutation recovery at four failure
 points and real disconnects before and after the SQL result is queued.
+
+The registered persistent fixture now uses two clean launcher processes.
+[The L75 and L76 recovery contracts](SPEC.md#l75--interrupted-worker-transfer)
+cover one interrupted grant or one lost launcher at a time on Linux x86-64.

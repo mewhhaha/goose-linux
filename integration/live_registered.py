@@ -254,6 +254,16 @@ fn retire_executors() {
         target.write_text(code)
 
 
+def read_templates(proc,elf):
+    assert select.select([proc.stdout],[],[],5)[0]
+    proc.launcher,proc.backup = map(int,proc.stdout.readline().split())
+    assert proc.launcher != proc.backup
+    for pid in (proc.launcher,proc.backup):
+        assert str(pid) in children(proc)
+        assert Path("/proc",str(pid),"exe").samefile(elf)
+        assert os.getpgid(pid) == proc.pid
+
+
 @contextmanager
 def launch(elf, root, cut=0, *, report_launcher=False):
     public, private = free_port(), free_port()
@@ -291,11 +301,7 @@ def launch(elf, root, cut=0, *, report_launcher=False):
                     assert reply.status == expected,(reply.status,body[:128])
                     return body
             if report_launcher:
-                assert select.select([p.stdout],[],[],3)[0]
-                p.launcher = int(p.stdout.readline())
-                assert str(p.launcher) in children(p)
-                assert Path("/proc",str(p.launcher),"exe").samefile(elf)
-                assert os.getpgid(p.launcher) == p.pid
+                read_templates(p,elf)
             yield public, post, p
             p.terminate()
             out,err = p.communicate(timeout=10)
@@ -366,14 +372,14 @@ def stock(root,active,history,*,worker="fixture"):
 
 def workers(proc):
     ids = set(children(proc))
-    assert len(ids) == 10, ids  # Launcher, one core, four SQL supervisors, two reserves, two encoders.
+    assert len(ids) == 11, ids  # Two launchers, one core, four SQL supervisors, two reserves, two encoders.
     channels = 0
     for pid in ids:
         files = Path("/proc")/pid/"fd"
         n = sum(str(f.readlink()).startswith("socket:") for f in files.iterdir())
         assert n in (0,1,2), (pid,n)
         channels += n
-    assert channels == 11,channels
+    assert channels == 12,channels
     return ids
 
 
@@ -388,7 +394,7 @@ def footprint(proc):
             handles = sorted(str(f.readlink()) for f in (server/"fd").iterdir())
         except FileNotFoundError:
             handles = []
-        if sum(h.startswith("socket:") for h in handles) == 9:
+        if sum(h.startswith("socket:") for h in handles) == 10:
             break
         assert proc.poll() is None and time.monotonic() < deadline, handles
         time.sleep(.005)
@@ -435,7 +441,7 @@ def rotate_stream(port,proc,post,path,command,cancel,peer,old):
             assert decoder.eof and not (decoder.unused_data or decoder.unconsumed_tail)
     response = result.result(timeout=12)
     remaining = set(children(proc))
-    assert len(remaining)==9 and remaining < before, (before,remaining)
+    assert len(remaining)==10 and remaining < before, (before,remaining)
     for pid in remaining:
         for f in (Path("/proc")/pid/"fd").iterdir():
             assert "shard-" not in str(f.readlink()), (pid,f)
@@ -513,7 +519,7 @@ def loss(elf, deployment, cut):
                 second = activation.result(timeout=15)["deployment_id"]
             assert not Path("/proc",str(writer)).exists()
             remaining = set(children(proc))
-            assert len(remaining)==9 and remaining < original
+            assert len(remaining)==10 and remaining < original
             route(port,"second")
             expected = b"second/2" if cut==2 else b"second/1"
             if cut == 3:
@@ -665,7 +671,7 @@ def idle_replacement(elf, deployment):
                         if cycle == 1:
                             # An idle reserve can disappear before promotion.
                             lanes = dispatchers(proc,elf)
-                            unused = set(children(proc))-set(lanes)-{str(proc.launcher)}
+                            unused = set(children(proc))-set(lanes)-{str(proc.launcher),str(proc.backup)}
                             spares = [p for p in unused if any(str(f.readlink()).startswith("socket:")
                                       for f in Path("/proc",p,"fd").iterdir())]
                             assert len(spares) == 2
@@ -680,11 +686,11 @@ def idle_replacement(elf, deployment):
                             assert dispatchers(proc,elf) == lanes
                         else:
                             lanes = empty_reserves(proc,elf)
-                        assert len(children(proc)) == 8
+                        assert len(children(proc)) == 9
                         for pid in list(lanes):
                             lose_supervisor(proc,elf,pid)
                         deadline = time.monotonic()+5
-                        while len(children(proc)) != 4 or any(Path("/proc",str(p)).exists()
+                        while len(children(proc)) != 5 or any(Path("/proc",str(p)).exists()
                                                                 for p in lanes.values()):
                             assert proc.poll() is None and time.monotonic() < deadline
                             time.sleep(.01)
@@ -692,11 +698,34 @@ def idle_replacement(elf, deployment):
                         assert keepalive(peer) == b"first"
                         assert b"Memory operation failed" in ev.read(port,"retry",500,host="w.example.com")
                         assert keepalive(peer) == b"first"
-                    full_pool(proc,elf,10)
+                    full_pool(proc,elf,11)
                     workers(proc)
                     assert keepalive(peer) == b"first"
                     assert ev.read(port,"count",host="w.example.com") == b"first/1"
                 assert bounded_snapshot(proc) == baseline
+            for mode in ("idle","passive","pending"):
+                with socket.create_connection(("127.0.0.1",port),timeout=4) as peer:
+                    assert keepalive(peer) == b"first"
+                    lanes = dispatchers(proc,elf)
+                    lost,successor = proc.launcher,proc.backup
+                    if mode == "passive":
+                        lost,successor = successor,lost
+                    assert str(lost) in children(proc) and os.getpgid(lost) == proc.pid
+                    assert Path("/proc",str(lost),"exe").samefile(elf)
+                    if mode == "pending":
+                        with hold_supply(proc):
+                            lanes = empty_reserves(proc,elf)
+                            assert keepalive(peer) == b"first"
+                            os.kill(lost,signal.SIGKILL)
+                    else:
+                        os.kill(lost,signal.SIGKILL)
+                    read_templates(proc,elf)
+                    assert proc.launcher == successor and not Path("/proc",str(lost)).exists()
+                    assert full_pool(proc,elf,11) == lanes
+                    assert keepalive(peer) == b"first"
+                    assert ev.read(port,"count",host="w.example.com") == b"first/1"
+                assert bounded_snapshot(proc) == baseline
+            print("PASS active, passive and pending launcher loss, same peer and SQL lanes",flush=True)
         stock(root,active,{active:cmd["source"]},worker="w")
         stock_memory(root,["first"])
         print("PASS eight idle dispatcher losses, three complete SQL pool exhaustions and refills, stable descriptors and keep-alive",flush=True)

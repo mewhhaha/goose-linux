@@ -61,7 +61,7 @@ def check_kv(elf, work):
                     lanes = dispatchers(proc,elf)
                     parent, = (pid for pid,v in lanes.items() if v == victim)
                     if empty:
-                        assert len(children(proc)) == 6  # launcher, core and four lanes
+                        assert len(children(proc)) == 7  # launchers, core and four lanes
                     if conflict:
                         # Stock writer commits after DD closed the database but
                         # before the queued provisional result is released.
@@ -82,7 +82,7 @@ def check_kv(elf, work):
                         assert not Path("/proc",parent).exists()
                         assert not Path("/proc",str(victim)).exists()
                 if empty:
-                    full_pool(proc,elf,8)
+                    full_pool(proc,elf,9)
                 value,version = (a,1) if cut in (6,9) else (b,2 if cut==7 else 1)
                 if conflict:
                     value = b"intervening"

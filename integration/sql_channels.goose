@@ -189,9 +189,7 @@ fn released(fd: i64, serial: i64, job: const SqlJob&, record: const u8[:], reply
         linux::read(fd,seal[..]) == 8 && get_i64_le(seal,0) == serial;
 }
 
-fn standby_sql(parent: i64) {
-    var record: u8[>..] = [];
-    if !get_packet(parent,record,-1) || record[..] == "x" { exit(0); }
+fn standby_sql(parent: i64, record: const u8[:]) {
     if record[..] != "a" {
         var job = decode_record(record[..]);
         job.cut = 0;
@@ -256,9 +254,10 @@ fn supervise_sql(parent: i64) {
     exit(0);
 }
 
-// One clean template, one in-flight supply, two reserves and four
+// Two clean templates, one in-flight supply, two reserves and four
 // active lanes. Only the loop owns the supervisor endpoints and joins.
 var launcher: SqlChannel = SqlChannel {};
+var backup: SqlChannel = SqlChannel {};
 var supplying: bool = false;
 var retry_supply: i64 = 0;
 var show_launcher: bool = false;
@@ -269,15 +268,43 @@ fn discard_cold(lane: SqlChannel) {
     assert(linux::join(lane.pid) >= 0);
 }
 
+fn report_templates() {
+    if !show_launcher { return; }
+    var line: u8[>..] = [];
+    format_int(line,launcher.pid);
+    line.push(32);
+    format_int(line,backup.pid);
+    line.push(10);
+    write_stdout(line);
+    flush_stdout();
+}
+
+fn lost_launcher() {
+    // The peer is gone. Discard any unread rights before joining their
+    // owner. No assigned supervisor or client socket changes hands.
+    assert(linux::join(launcher.pid) >= 0);
+    tcp::forget_socket(launcher.fd);
+    assert(linux::close(launcher.fd) == 0);
+    if supplying {
+        let pid = linux::abandoned_worker();
+        if pid > 0 { assert(linux::join(pid) >= 0); }
+        supplying = false;
+    }
+    assert(backup.pid > 0);
+    launcher = backup;
+    backup = SqlChannel {};
+}
+
 fn replenish() {
-    if supplying || remaining_reserves == reserves.len || clock_ns() < retry_supply { return; }
-    assert(linux::write(launcher.fd,"r") == 1);
+    if supplying || (backup.pid != 0 && remaining_reserves == reserves.len) || clock_ns() < retry_supply { return; }
+    if linux::write(launcher.fd,"r") != 1 { lost_launcher(); return; }
     supplying = true;
 }
 
 fn accept_supply(draining: bool) {
     assert(supplying);
     let pid,fd = linux::receive_worker(launcher.fd);
+    if pid == -32 { lost_launcher(); return; }
     supplying = false;
     if pid < 0 {
         retry_supply = clock_ns()+250000000;
@@ -285,6 +312,11 @@ fn accept_supply(draining: bool) {
     }
     let lane = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
     if draining { discard_cold(lane); return; }
+    if backup.pid == 0 {
+        backup = lane;
+        report_templates();
+        return;
+    }
     for i in sql_channels.len {
         if sql_channels[i].pid == 0 {
             let _ok = activate(i,lane);
@@ -303,44 +335,42 @@ fn start_sql_workers() {
     assert(pid >= 0);
     if pid == 0 {
         tcp::detach_server_sockets();
+        // Only the first packet assigns a role. Promoted launchers
+        // stay in this frame, even after repeated generations.
+        var control = fd;
         var cmd: u8[>..] = [];
-        while get_packet(fd,cmd,-1) {
+        while get_packet(control,cmd,-1) {
             if cmd[..] == "x" { break; }
-            assert(cmd[..] == "r" && ddsql::pool.len == 0);
-            let channel = linux::supply_worker(fd);
-            if channel >= 0 {
-                standby_sql(channel);
-                supervise_sql(channel);
-                exit(1);
+            if cmd[..] == "r" {
+                assert(ddsql::pool.len == 0);
+                let channel = linux::supply_worker(control);
+                if channel >= 0 { control = channel; }
+                continue;
             }
+            standby_sql(control,cmd[..]);
+            supervise_sql(control);
+            exit(1);
         }
         exit(0);
     }
     launcher = SqlChannel { pid: pid, fd: tcp::remember_socket(fd), .. };
-    for _ in sql_channels.len+reserves.len {
+    for _ in sql_channels.len+reserves.len+1 {
         replenish();
         assert(supplying && linux::wait_one(fd,linux::READ,5000) == linux::READ);
         accept_supply(false);
     }
     assert(remaining_reserves == reserves.len);
-    if show_launcher {
-        var line: u8[>..] = [];
-        format_int(line,pid);
-        line.push(10);
-        write_stdout(line);
-        flush_stdout();
-    }
 }
 
 fn db_drain_workers() {
     if launcher.pid == 0 { return; }
     if supplying {
-        assert(linux::wait_one(launcher.fd,linux::READ,5000) == linux::READ);
+        let ready = linux::wait_one(launcher.fd,linux::READ,5000);
+        assert(ready > 0);
         accept_supply(true);
     }
-    assert(linux::write(launcher.fd,"x") == 1 && linux::join(launcher.pid) == 0);
-    tcp::forget_socket(launcher.fd);
-    assert(linux::close(launcher.fd) == 0);
+    if backup.pid > 0 { discard_cold(backup); backup = SqlChannel {}; }
+    discard_cold(launcher);
     launcher = SqlChannel {};
     for i in remaining_reserves {
         discard_cold(reserves[i]);
@@ -362,6 +392,7 @@ fn wait_sql(poll: tcp::PollSet&, timeout: i64) -> i64 {
     replenish();
     let first = poll.handles.len;
     tcp::watch(poll,launcher.fd,false);
+    if backup.pid != 0 { tcp::watch(poll,backup.fd,false); }
     var slots: i64[4] = [-1;4];
     for lane,i in sql_channels {
         if lane.pid == 0 { continue; }
@@ -371,7 +402,7 @@ fn wait_sql(poll: tcp::PollSet&, timeout: i64) -> i64 {
     let cold = poll.handles.len;
     for i in remaining_reserves { tcp::watch(poll,reserves[i].fd,false); }
     var delay = timeout;
-    if !supplying && remaining_reserves < reserves.len && (delay < 0 || delay > 250) { delay = 250; }
+    if !supplying && (backup.pid == 0 || remaining_reserves < reserves.len) && (delay < 0 || delay > 250) { delay = 250; }
     let n = tcp::wait(poll,delay);
     if n > 0 {
         var i = remaining_reserves;
@@ -387,8 +418,12 @@ fn wait_sql(poll: tcp::PollSet&, timeout: i64) -> i64 {
             if slot >= 0 && (tcp::ready(poll,slot) & tcp::CLOSED) != 0 { promote(j); }
         }
         let ready = tcp::ready(poll,first);
-        assert((ready & tcp::CLOSED) == 0);
-        if (ready & tcp::READ) != 0 { accept_supply(false); }
+        if backup.pid != 0 && (tcp::ready(poll,first+1) & tcp::CLOSED) != 0 {
+            discard_cold(backup);
+            backup = SqlChannel {};
+        }
+        if (ready & tcp::CLOSED) != 0 { lost_launcher(); }
+        else if (ready & tcp::READ) != 0 { accept_supply(false); }
     }
     while poll.handles.len > first {
         let _id = poll.handles.pop();
