@@ -11,7 +11,7 @@ import time
 import uuid
 
 import test_event as ev
-from test_native_dd import compile_and_audit
+from native_audit import compile_and_audit
 
 ROUNDS = 20
 

@@ -35,7 +35,7 @@ def stage(checkout, dest):
                      "    if !live.control || !restore(live) { exit(2); }\n" + main[j:])
     subprocess.run([ROOT / "build.py", src / "dd_package.goose", entry], cwd=ROOT, check=True, timeout=240)
     subprocess.run([sys.executable, "tests/audit.py", entry], cwd=ROOT, check=True, timeout=300)
-    from test_native_dd import compile_and_audit
+    from native_audit import compile_and_audit
     compile_and_audit(dest, restart=True)
     subprocess.run(["bash", "-ec", 'source scripts/reference.sh && /usr/bin/python3 -B "$1" --oracle "$2"',
                     "gate", Path(__file__).resolve(), dd], cwd=dest, timeout=180, check=True)

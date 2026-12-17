@@ -4,7 +4,7 @@ import re
 import subprocess
 import tempfile
 
-from test_native_dd import compile_and_audit
+from native_audit import compile_and_audit
 
 
 def verify(elf, work):

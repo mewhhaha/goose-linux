@@ -42,7 +42,13 @@ export fn gl_interrupt(lane: i64) -> i64 {
     (tree / "src/scriptw").symlink_to(src / "scriptw")
     for path in src.glob("dd_*.js"):
         shutil.copyfile(path, dest / path.name)
-    for name in ("http_encoding", "dd_common", "dd_http", "dd_crypto"):
+    names = ["http_encoding", "dd_common", "dd_http", "dd_crypto"]
+    if (src / "codecs").is_dir():
+        # The optional paired DD encoding selector owns these sources.
+        # Keep the same trusted linker and trace on both host variants.
+        (tree / "src/codecs").symlink_to(src / "codecs")
+        names.append("dd_encoding")
+    for name in names:
         text = (src / (name+".goose")).read_text()
         (dest / (name+".goose")).write_text(modules(text))
     host = modules((src / "event_server.goose").read_text())
@@ -78,7 +84,7 @@ export fn gl_interrupt(lane: i64) -> i64 {
 
 
 def modules(text):
-    for name in ("dd_common", "dd_http", "dd_crypto", "http_encoding"):
+    for name in ("dd_common", "dd_http", "dd_crypto", "http_encoding", "dd_encoding"):
         text = text.replace(f"import {name};", f"import guest.{name};")
     return text.replace("import wtime.", "import ").replace("import runtime.executor;", "import guest.executor;").replace('embed_file("dd_', 'embed_file("guest/dd_')
 

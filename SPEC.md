@@ -993,3 +993,23 @@ The native lane remains a process and owns its stack while parked.
 Production still needs the same dispatch lifetime under shared scheduling,
 interruption on disconnect during CPU work, live storage and the full
 HTTP/control path. L27's SQL gate remains unchanged.
+
+## L32 — paired native consumer builds
+
+The [native build audit](integration/native_audit.py) is shared by L16,
+L29, L31 and the optional compressed guest suite. A trusted test can
+supply an event_stage callable with event=True. It receives the pinned
+test_event module and a disposable DD tree with TCP installed. It must
+return that tree's event_server.goose. Its selector must request the
+native Scriptw path, with the same guest driver and process scheduler
+as L31. The private linker also stages the Goose codecs directory and
+DD encoding module when that selector supplies them. Never pass an
+untrusted tree or callback to this build helper.
+
+Run the C36 native suite from goose-codecs with this private checkout.
+Require the real two Scriptw and two encoder workers to complete C29,
+the C35 parked-writer and timer rendezvous, resets and concurrent expiry.
+The single-repository Linux CI runs the common linker, supervisor, native
+guest and identity workloads. It has no access to private codec sources.
+The paired gate belongs to goose-codecs. This selector adds no SQL
+bindings, consumer defaults or permanent compiler artifacts.
