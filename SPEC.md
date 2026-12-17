@@ -3007,3 +3007,72 @@ direct build and actual DD read entry points. The default jobs omit
 private paired release gates. GitHub Actions reported billing blocked
 jobs before start. No consumer defaults, credentials or deployments
 changed.
+
+## L84 — Staged JS string decoding
+
+This is a DD interpreter experiment in a disposable checkout, selected
+only by [bench_reads.py](integration/bench_reads.py). DD owns the VM,
+JSON grammar and GC policy. The Linux repository owns the optional
+staging and differential evidence. No ABI, scheduler, storage or
+consumer default changes. Keep L83 controls and the 0b59d9e provider
+fixed. Full snapshots remain mandatory even for a single point result.
+
+* [The staged change](integration/js_strings.py) widens four ASCII
+  bytes per iteration. A group containing a high byte is revisited
+  one byte at a time, then the original UTF-8 decoder consumes the
+  suffix starting at the first non-ASCII byte. The complete JS string
+  is still available to the guest. Keep JSON.parse observable.
+* Decode positive VM strings at the tail of the VM's UTF-16 arena.
+  Track source offsets across growth, scan unescaped runs using a local
+  cursor and copy each run from the original range. Restore the original
+  length before every parse error. Finalize with DD's original JS or
+  native tail policy. Keep the independent wire-text representation on
+  its existing path. No scratch object or parse cache crosses requests.
+* Look up an existing atom for a simple member name only after checking
+  its units through the closing quote. Leave escapes, control characters,
+  misses and long names on the normal parser. String-valued object fields
+  still use the same decoder and maximum depth. A fresh plain object
+  has neither indexed elements nor a callable body. Apply DD's existing
+  property update and special handling of __proto__.
+* [The stock tests](integration/memory_contract.py) require duplicate
+  key replacement, escaped names, revivers, ordered numeric keys, empty
+  and long names, non-BMP text, nested objects and nine SyntaxErrors.
+  Parse valid input again after failures. Preserve the existing snapshot
+  projection limits, callbacks, dead keys and stock integrity checks.
+  Both direct profiles passed these comparisons, including refusal above
+  the documented projection limit. These fixtures cannot establish full
+  language conformance.
+
+### Reproduce the text comparison
+
+Use the L83 prerequisites, a fresh output directory and the stock DD
+binary. Use the same three private provider checkouts for every build.
+For both -O0 and -O2 repeat these commands. Set CPUS to 0,1 and 2,3
+respectively. The diagnostic pair can also be run in reverse order by
+reversing the arguments. The printed labels follow argument order.
+
+```bash
+export GOOSEW_DAEMON=0
+bench=integration/bench_reads.py
+out=$(mktemp -d)
+deps=(../goose-sqlite ../goose-codecs ../goose-https)
+for variant in candidate direct timed direct-timed; do
+  python3 "$bench" build "$variant" "${deps[@]}" "$out/$variant" --batched-sqlite || exit 1
+done
+git -C ../goose-sqlite show 80d881be842827508e49fe9587f4e00c6d9c0988:scripts/reference.sh >"$out/reference.sh"
+source "$out/reference.sh"
+runner=(taskset -c "$CPUS" /usr/bin/python3 -B "$bench" run "$STOCK_DD")
+/usr/bin/python3 -B integration/memory_contract.py "$STOCK_DD" "$out/direct"
+"${runner[@]}" "$out/timed" "$out/direct-timed" --diagnostic
+"${runner[@]}" "$out/candidate" "$out/direct" --nearby
+for frames in 1 33; do
+  "${runner[@]}" "$out/candidate" "$out/direct" --frames "$frames"
+done
+```
+
+The build option selects SQLite. The L83 run option with the same
+name compares two different providers, so omit it when comparing
+guest code. Each ordinary series still uses 93 checked warm responses
+per arm and the 33-frame nearby series covers 10, 257, 997 and 1000
+fields. Validate VM changes in DD before upstream adoption. This
+performance-only selector never authorizes deployment.

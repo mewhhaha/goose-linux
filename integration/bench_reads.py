@@ -35,7 +35,11 @@ def measure(args):
         arms.append(("scoped",args.candidate))
     print("frames per shard",args.frames)
     print("logical CPUs",sorted(os.sched_getaffinity(0)),flush=True)
-    for mode,size in (("point",1000),("default",1000),("list",100000)):
+    cases = (("point",1000),("default",1000),("list",100000))
+    if args.nearby:
+        cases = tuple(("default",size) for size in (10,257,997,1000))
+    for mode,size in cases:
+        print("fixture",mode,size,flush=True)
         if (args.diagnostic and mode=="point") or (args.scope and mode!="list"):
             continue
         with tempfile.TemporaryDirectory() as tmp:
@@ -102,7 +106,7 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command",required=True)
     build = commands.add_parser("build")
-    build.add_argument("variant",choices=("before","candidate","timed-before","timed"))
+    build.add_argument("variant",choices=("before","candidate","timed-before","timed","direct","direct-timed"))
     build.add_argument("--batched-sqlite",action="store_true",help="use the pinned experimental pager only in this benchmark")
     for name in ("checkout","codecs","https","output"):
         build.add_argument(name,type=Path)
@@ -112,6 +116,7 @@ if __name__=="__main__":
     run.add_argument("--frames",type=int,choices=(1,33),default=33)
     run.add_argument("--scope",action="store_true",help="add the same batched ELF with --test-scoped-list, list only")
     mode = run.add_mutually_exclusive_group()
+    mode.add_argument("--nearby",action="store_true",help="exercise JS snapshots across compact and larger storage trees")
     mode.add_argument("--published",type=Path)
     mode.add_argument("--diagnostic",action="store_true")
     mode.add_argument("--batched-sqlite",action="store_true",help="verify the new WAL transfer shape against the previous pager")

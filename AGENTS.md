@@ -187,3 +187,8 @@ Include mapping spans as well as read calls when comparing providers.
 Measure guest parsing and request-local transfer separately before
 changing ownership. A provider re-pin for release still needs the full
 lifecycle and persistence gates, independently of any benchmark result.
+
+For L84 keep JSON and UTF-8 behavior observable to the JS caller, test
+small and large snapshots, and compare the same pager across both builds.
+The staged parser belongs in DD only after separate authorization and full
+VM validation. Prefer a single upstream grammar over any long-lived fork.

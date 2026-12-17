@@ -131,7 +131,16 @@ def json_edges(stock, exe):
  for(const item of invalid) {
    try { JSON.parse(item); } catch(e) { if(e.name==="SyntaxError") errors++; }
  }
- return Response.json([text,v,errors]);
+ const doc='{"n":1,"n":"last","\\u006b":"escaped","k":"winner","2":2,"1":1,"__proto__":{"ok":true},"nested":[{"n":"child"}]}';
+ const result=JSON.parse(doc,(key,value)=>key==="n" ? value+"!" : value);
+ const many="p".repeat(129);
+ const tail=JSON.parse('{"'+many+'":"long","":"empty","emoji":"\\uD83E\\uDEBF"}');
+ const additional=['{"n": "one" "n": "two"}','{"n":"bad\\uD8X0"}','{"n":1,}','{"n":"abc\\'] ;
+ for(const item of additional) {
+   try { JSON.parse(item); } catch(e) { if(e.name==="SyntaxError") errors++; }
+ }
+ return Response.json([text,v,errors,result.n,result.k,result.__proto__.ok,result.nested[0].n,
+                       Object.keys(result),tail[many],tail[""],tail.emoji,JSON.parse(doc).n]);
 }};'''
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -149,7 +158,10 @@ def json_edges(stock, exe):
                 with io.serve(binary,copy,reference,None) as port:
                     for _ in range(3):
                         status,body = io.call(port,"read")
-                        assert status==200 and json.loads(body)==[value,value,5],(status,body[-100:])
+                        assert status==200 and json.loads(body)==[
+                            value,value,9,"last!","winner",True,"child!",
+                            ["1","2","n","k","__proto__","nested"],"long","empty","🪿","last"
+                        ],(status,body[-100:])
                     print("JSON text and errors","stock" if reference else "direct",status,flush=True)
 
 

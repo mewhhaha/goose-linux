@@ -88,10 +88,12 @@ def check(args, revision, save=None, *, read_build=None):
                 import read_cost
                 live_registered.install_snapshot(tree)
                 read_cost.install_scope(tree)
-                if read_build is None or read_build.variant in ("candidate","timed"):
+                if read_build is None or read_build.variant in ("candidate","timed","direct","direct-timed"):
                     import js_strings
                     js_strings.install(tree)
-                if read_build is not None and read_build.variant in ("timed","timed-before"):
+                    if read_build is not None and read_build.variant.startswith("direct"):
+                        js_strings.direct(tree)
+                if read_build is not None and read_build.variant in ("timed","timed-before","direct-timed"):
                     import read_profile
                     read_profile.install(tree)
             if exercise:
