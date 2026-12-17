@@ -79,6 +79,14 @@ def bind(host):
     host = replace(host, drop, "")
     host = replace(host, "        script_threads[lane] = -1;\n    }\n}",
                    "        script_threads[lane] = -1;\n    }\n"+drop+"\n    inherited = [Template {};8];\n}")
+    # Quiescence is enforced by the DD scheduler, after the last
+    # continuation returns. Retain immutable code on failed staging.
+    host = replace(host,"fn script_shutdown() {","fn join_script_executors() {")
+    host = replace(host,drop,"""}
+
+fn script_shutdown() {
+    join_script_executors();
+"""+drop)
     # A sync invocation can yield several times. Reap only on its terminal
     # result. The next validation must see the latest module set.
     host = replace(host, "    script_unpack(reply.message,a,b,c);", """    if reply.message.op < 0 {

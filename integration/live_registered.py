@@ -1,7 +1,7 @@
 """Opt-in provisioned server. Restrict catalog grants to the disposable bootstrap."""
 from contextlib import closing, contextmanager
-import http.client
-import json
+from concurrent.futures import ThreadPoolExecutor
+from test_dd import children
 import shutil
 import socket
 import sqlite3
@@ -32,7 +32,45 @@ def install(src):
     ddsql::allow_writes = false;
     ddsql::allow_checkpoints = false;
     if !initialized {""")
+    text = replace(text, "    if !ascii_starts_with(path, \"/v1/invoke/\") { drain_fetches(); }",
+                   """    let rotating = m == "POST" && (path == "/v1/deploy" || path == "/v1/admin/rollback");
+    if rotating && g_fetch.active > 0 { write_stdout("draining\\n"); flush_stdout(); }
+    if !ascii_starts_with(path, "/v1/invoke/") { drain_fetches(); }
+    if rotating { retire_executors(); }""")
+    text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
     server.write_text("import sqlite.sql_abi;\n"+text)
+    scheduler = src/"dd_scheduler.goose"
+    scheduler.write_text(scheduler.read_text()+"""
+// The event loop has exclusive admission while handling the control
+// request. No lane can resume after its old core inbox is reused.
+fn retire_executors() {
+    assert(g_fetch.active == 0);
+    for slot in SCRIPTW_SLOTS {
+        assert(g_fetch.jobs[slot].state == FETCH_FREE);
+        g_fetch.idle_since[slot] = 0;
+    }
+    join_script_executors();
+    let _,pending = qpoll<ScriptResult>();
+    assert(!pending);
+}
+""")
+    tcp = src/"platform/tcp.goose"
+    code = replace(tcp.read_text(),"return linux::listen(linux::LOOPBACK, port, 64);",
+                   "return remember_socket(linux::listen(linux::LOOPBACK, port, 64));")
+    code = replace(code,"    let n = linux::accept(fd);","""    let n = remember_socket(linux::accept(fd));
+    if n >= 0 { assert(linux::send_buffer(n,4096) == 0); }""")
+    code = replace(code,"fn socket_close(fd: i64) {","fn socket_close(fd: i64) { forget_socket(fd);")
+    tcp.write_text(code + Path(__file__).with_name("socket_owners.goose").read_text())
+    for name,entries in (("scriptw/host.goose",("script_core(core: i64, pin: i64)", "script_thread(lane: i64)")),
+                         ("dd_encoding.goose",("encoding_worker(lane: i64)",))):
+        target = src/name
+        code = target.read_text()
+        if "import platform.tcp;" not in code:
+            code = "import platform.tcp;\n"+code
+        for entry in entries:
+            marker = "thread_fn "+entry+" {"
+            code = replace(code,marker,marker+"\n    tcp::detach_server_sockets();")
+        target.write_text(code)
 
 
 @contextmanager
@@ -54,16 +92,9 @@ def launch(elf, root):
             assert ev.read(private,"healthz")==b'{"ok":true}'
             ev.read(private,"metrics",401)
             print("PASS loopback listeners and private authorization",flush=True)
-            def post(path, obj, *, reject=None):
-                if not reject:
-                    return api(private,token,path,obj)
-                with closing(http.client.HTTPConnection("127.0.0.1",private,timeout=20)) as c:
-                    c.request("POST",path,json.dumps(obj).encode(),
-                              {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
-                    response = c.getresponse()
-                    error = json.loads(response.read())
-                    assert (response.status,error["error"]) == reject,error
-            yield public, post
+            def post(path,obj):
+                return api(private,token,path,obj)
+            yield public, post, p
             p.terminate()
             out,err = p.communicate(timeout=10)
             assert (p.returncode,out,err)==(0,b"",b""),(p.returncode,out,err[:256])
@@ -92,6 +123,37 @@ def stock(root,active,history):
                     assert db.execute("SELECT count(*) FROM cache_entries").fetchone() == (0,)
 
 
+def workers(proc):
+    ids = set(children(proc))
+    assert len(ids) == 3, ids  # One native core, two persistent encoders.
+    for pid in ids:
+        files = Path("/proc")/pid/"fd"
+        assert not any(str(f.readlink()).startswith("socket:") for f in files.iterdir()),pid
+    return ids
+
+
+def rotate(port,proc,post,path,command,cancel):
+    before = workers(proc)
+    with ThreadPoolExecutor(1) as pool, ev.request(
+            port,"bulk",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
+        assert reply.chunked and reply.getheader("Content-Encoding") == "gzip"
+        decoder = zlib.decompressobj(31)
+        prefix = decoder.decompress(reply.read(128))
+        assert prefix and ev.BLOCK.startswith(prefix) and not decoder.eof
+        result = pool.submit(post,path,command)
+        assert select.select([proc.stdout],[],[],5)[0], "control request failed to enter drain"
+        assert proc.stdout.readline() == b"draining\n" and not result.done()
+        if cancel:
+            sock.setsockopt(socket.SOL_SOCKET,socket.SO_LINGER,struct.pack("ii",1,0))
+        else:
+            assert prefix + decoder.decompress(reply.read()) == ev.BLOCK*8
+            assert decoder.eof and not (decoder.unused_data or decoder.unconsumed_tail)
+    response = result.result(timeout=12)
+    encoders = set(children(proc))
+    assert len(encoders)==2 and encoders < before, (before,encoders)
+    return response["deployment_id"]
+
+
 def route(port,version):
     assert ev.read(port,"ok") == version.encode()
     with ev.request(port,"bulk",encoding="gzip",body=ev.BLOCK,slow=True) as sock, ev.response(sock) as reply:
@@ -107,7 +169,7 @@ def route(port,version):
     print("PASS reset and subsequent gzip",version,flush=True)
 
 
-def run(elf,work,rollback):
+def run(elf,work):
     source = ev.javascript(work).decode()
     def deployment(version):
         return dict(name="fixture",source=source.replace("fallback",version),assets=[],server_modules=[],
@@ -115,40 +177,28 @@ def run(elf,work,rollback):
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        with launch(elf,root) as (port,post):
+        with launch(elf,root) as (port,post,proc):
             first = post("/v1/deploy",deployment("first"))["deployment_id"]
             route(port,"first")
-            post("/v1/deploy",deployment("rejected"),reject=(400,"new module requires a new generation"))
-            assert ev.read(port,"ok") == b"first"
-        history = {first:deployment("first")["source"]}
-        stock(root,first,history)
-        with launch(elf,root) as (port,_):
-            route(port,"first")
-        with launch(elf,root) as (port,post):
-            second = post("/v1/deploy",deployment("second"))["deployment_id"]
-            assert second != first
+            second = rotate(port,proc,post,"/v1/deploy",deployment("second"),False)
+            assert first != second
             route(port,"second")
-        history[second] = deployment("second")["source"]
+        history = {first:deployment("first")["source"],second:deployment("second")["source"]}
         stock(root,second,history)
-        with launch(elf,root) as (port,post):
+        with launch(elf,root) as (port,post,proc):
+            route(port,"second")
             command = dict(worker="fixture",deployment_id=first)
-            if rollback:
-                result = post("/v1/admin/rollback",command)
-                assert result["deployment_id"] == first
-            else:
-                post("/v1/admin/rollback",command,reject=(500,"failed to load deployment"))
-                print("::warning::BLOCKED DD rt_rollback deployment lookup. Retaining current deployment.",flush=True)
-            expected = "first" if rollback else "second"
-            active = first if rollback else second
-            route(port,expected)
-        stock(root,active,history)
-        with launch(elf,root) as (port,_):
-            route(port,expected)
-        stock(root,active,history)
-        print("PASS authenticated deployment, restart, replacement and stock reopen",flush=True)
+            assert rotate(port,proc,post,"/v1/admin/rollback",command,True)==first
+            route(port,"first")
+        stock(root,first,history)
+        with launch(elf,root) as (port,_,proc):
+            route(port,"first")
+            workers(proc)
+        stock(root,first,history)
+        print("PASS authenticated warm deployment, drain, rollback, reset, restart and stock reopen",flush=True)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2,3) or sys.argv[2:] not in ([],["--require-rollback"]) or not __debug__:
+    if len(sys.argv) != 2 or not __debug__:
         raise SystemExit("requires a disposable registered server and assertions")
-    run(Path(sys.argv[1]),Path.cwd(),len(sys.argv)==3)
+    run(Path(sys.argv[1]),Path.cwd())

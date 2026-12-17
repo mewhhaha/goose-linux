@@ -254,3 +254,8 @@ Test the subsequent ctrl_rollback write, public route and independent
 stock reopen. Until then the endpoint returns HTTP 500 with
 `failed to load deployment`. No database substitution or direct update
 is used. Earlier ctrl_rollback coverage remains a narrower result.
+
+L59 consumes SQLite 8fa7fe63c8d2020500cadd0c72423470145920b8 for the
+exact historical lookup above. Require the actual authenticated endpoint,
+durable active ID, preserved source records and restored public response.
+Retire the temporary rollback-failure expectation.

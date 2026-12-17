@@ -95,3 +95,10 @@ recovery. Keep the strict flag until this passes. Move replacement to
 generation-owned supervisors that can drain old public requests. Retain
 the compiled callback oracle when bringing Memory into admitted routes.
 Never bypass signed admission or inherit test-only authority in service.
+
+L59 makes real rollback mandatory. Keep the quiescence checks when
+adding deployed Memory. No connection ID or inherited listener may become
+a SQL worker capability. Use the SQLite owner's page transaction and DD
+commit decoder. Longer term, lift the admission pause with supervised
+generation handoff only after the new path proves the same lease and
+old-response guarantees.

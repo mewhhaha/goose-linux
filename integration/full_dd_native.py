@@ -100,8 +100,7 @@ def check(args):
             print("PASS full static DD ELF --help, empty environment", flush=True)
             if persist:
                 subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
-                                "gate", dd.ROOT/"integration/live_registered.py",server,
-                                *(["--require-rollback"] if args.require_rollback else [])],
+                                "gate", dd.ROOT/"integration/live_registered.py",server],
                                cwd=work,check=True,timeout=180)
             if exercise:
                 http_registration.exercise_js(work,server)
@@ -132,12 +131,9 @@ if __name__ == "__main__":
     parser.add_argument("--https", type=Path)
     mode = parser.add_mutually_exclusive_group()
     parser.add_argument("--exercise-js",action="store_true")
-    parser.add_argument("--require-rollback",action="store_true")
     for name in ("--sockets","--callbacks","--persist"):
         mode.add_argument(name, action="store_true")
     args = parser.parse_args()
-    if args.require_rollback and not args.persist:
-        parser.error("--require-rollback requires --persist")
     if args.https is not None and args.check_blocker:
         parser.error("the composed gate requires a successful link. Remove --check-blocker")
     if (args.https is not None or args.sockets) and args.codecs is None:

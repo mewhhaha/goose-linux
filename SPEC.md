@@ -1835,3 +1835,37 @@ exited 1 at the exact HTTP 500 above. Replayed the changed CI step's
 optional and missing-input paths for both profiles, in addition to the
 full L55 clean default replay and L58 paired commands. No hosted success
 or release readiness is inferred.
+
+## L59 — warm deployment and rollback
+
+Supersede the L58 rollback blocker and optional flag. The README
+`--persist --exercise-js` command now requires successful rollback.
+Use SQLite 8fa7fe63c8d2020500cadd0c72423470145920b8 with the L57
+codecs, HTTPS and DD versions. Repeat both profiles.
+
+* In the persistent selector, DD authenticates the private request and
+  runs its existing drain before handling deploy or rollback. Require
+  zero active fetches and eight free lanes. Join all Scriptw executors,
+  clear their lane ownership and require an empty result queue. Retain
+  compiled code until DD itself retires the deployment. A new process
+  inherits the updated templates only after publication.
+* Do not hold the listener or active HTTP sockets in Scriptw and encoder
+  processes. The staged TCP adapter records those descriptors and detaches
+  their child copies on fork. Require zero child socket descriptors in
+  procfs and the same two encoder processes after each core join.
+* Use a 4096-byte socket send buffer, a slow reader and a five-second
+  Scriptw deadline. The test-only drain marker must occur before a private
+  response. Require the first gzip stream's prefix, full decoded bytes and
+  trailer before the replacement request completes. With the new version
+  serving after restart, reset another stream during authenticated rollback.
+  Require the original ID, another full gzip response, independent stock
+  database and WAL recovery and the original route on the next launch.
+  The same static server ELF runs JS admission and WebCrypto checks.
+
+This is a bounded stop-and-drain boundary for the tested Scriptw traffic.
+Parallel admission across generations, continuous deployment under arbitrary
+traffic and a production trust broker remain outside this selector.
+
+Both Linux x86-64 profiles passed the combined persistence and JS command
+locally. Registered cold builds took 27.981 s at -O0 and 54.899 s at -O2.
+These are concurrent local measurements. Hosted scheduling is separate.

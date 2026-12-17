@@ -108,25 +108,18 @@ jobs:
       - name: Require registered DD link, SQL dispatch and instrumented JS when paired
         env:
           GOOSE_REQUIRE_DD_HTTPS: ${{ vars.GOOSE_REQUIRE_DD_HTTPS || '0' }}
-          GOOSE_REQUIRE_ROLLBACK: ${{ vars.GOOSE_REQUIRE_ROLLBACK || '0' }}
         run: |
           if python3 integration/full_dd_native.py --check-blocker --sockets . >socket.log 2>&1; then exit 1; fi
           grep -F 'required: codecs checkout' socket.log
           if python3 integration/full_dd_native.py . . --https . --check-blocker >link.log 2>&1; then exit 1; fi
           grep -F 'requires a successful link' link.log
-          case "$GOOSE_REQUIRE_ROLLBACK" in
-            0) rollback=() ;;
-            1) test "$GOOSE_REQUIRE_DD_HTTPS" = 1
-               rollback=(--require-rollback) ;;
-            *) exit 1 ;;
-          esac
           case "$GOOSE_REQUIRE_DD_HTTPS" in
-            0) echo '::notice::L54 through L58 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
+            0) echo '::notice::L54 through L59 NOT RUN. Requires private SQLite, codecs and HTTPS histories.' ;;
             1)
               set -- "${GOOSE_SQLITE:?private checkout required}" "${GOOSE_CODECS:?private checkout required}" --https "${GOOSE_HTTPS:?private checkout required}"
               python3 integration/full_dd_native.py "$@" --sockets
               python3 integration/full_dd_native.py "$@" --callbacks
-              python3 integration/full_dd_native.py "$@" --persist --exercise-js "${rollback[@]}"
+              python3 integration/full_dd_native.py "$@" --persist --exercise-js
               ;;
             *) exit 1 ;;
           esac

@@ -215,7 +215,7 @@ paths to include first deployment, recovery and rollback.
 
 ## Registered native DD
 
-[L57 and L58](SPEC.md#l57--full-registered-link-and-instrumented-js)
+[L59](SPEC.md#l59--warm-deployment-and-rollback)
 require three private histories. Run on Linux x86-64 from this checkout.
 
 ```sh
@@ -233,11 +233,11 @@ storage grants, authenticated deploy, public response reset and restart,
 then runs the closed HTTPS/JS cases on the same binary. The remaining
 commands check the separate SQL dispatch and compiled callback entries.
 
-Current limits include replacement before the first public fetch of a
-fresh process, an unsupported admin rollback query and fixture-only
-trust. Add `--persist --require-rollback` to the first command for the
-strict failing endpoint test. The [SQL handoff](SQL_ABI.md) identifies
-the exact lookup. The previous five-import blocker is resolved. Omitting
+The persisted command requires a warm authenticated replacement and
+rollback, with an old gzip response draining or resetting first. It
+checks independent recovery and reopens the active route after restart.
+Rotation temporarily blocks admission. Trust and storage grants are
+fixture-only. See the [SQL handoff](SQL_ABI.md) for the provider. Omitting
 HTTPS preserves the 11-import negative control. Use `--check-blocker`
 only for that control or the SQL-only case.
 
