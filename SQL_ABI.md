@@ -179,3 +179,9 @@ staged process selector. The event loop remains responsible for SQL and
 the worker must yield on reads. The registered worker test has no SQL
 traffic. Bring a real KV lookup, Memory release and cancellation through
 the scheduler before claiming cross-process observer parity.
+
+L49 extends the original L48 probe with two completed Scriptw KV reads
+and one expired continuation. The scheduler passes an observer token
+to the submitter. Only the expected Memory revision survives encoding
+of ScriptTask. The parent alone samples the observer and reads the
+shard. See [the live WAL test](SPEC.md#l49--suspended-kv-reads-and-deadline-isolation).

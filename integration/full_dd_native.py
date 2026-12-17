@@ -11,7 +11,6 @@ import dd
 import full_dd
 import native_audit
 import sql_registration as owner
-import test_event as ev
 
 # All arguments are i64. The result is (), i32 or i64.
 MISSING = {
@@ -44,20 +43,6 @@ def imports(module, missing):
         raise ValueError(("missing imports", expected))
 
 
-def run_probe(stage):
-    elf = stage/"probe.elf"
-    native_audit.static_elf(elf)
-    with ev.adopt_orphans(), subprocess.Popen([elf], cwd=stage, env={}, start_new_session=True,
-                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
-        try:
-            out, err = p.communicate(timeout=30)
-        finally:
-            joined = ev.drain_group(p)
-    if joined or p.returncode or err or out != b"registered core 32 replies\n":
-        raise AssertionError((joined, p.returncode, out, err))
-    print(out.decode().strip(), "no remaining children")
-
-
 def check(checkout, strict):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -80,7 +65,10 @@ def check(checkout, strict):
         imports(stage/"native.wasm", MISSING)
         imports(stage/"ready.wasm", {})
         print(f"registered cold builds {time.monotonic()-start:.3f}s", sorted(tools))
-        run_probe(stage)
+        native_audit.static_elf(stage/"probe.elf")
+        subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -B "$@"',
+                        "gate", dd.ROOT/"integration/registered_kv.py",stage,tree],
+                       cwd=work,check=True,timeout=100)
         print("::warning::BLOCKED full native DD after SQL, completion and guest registration", ", ".join(MISSING))
         if strict:
             raise SystemExit(1)

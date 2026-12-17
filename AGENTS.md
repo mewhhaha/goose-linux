@@ -21,6 +21,7 @@ long-term interface, together with the test that permits the next step.
   Exercise dirty-tail regrowth and cross-request isolation with executor-local IDs. For full DD, acquire stores in the destination executor and verify eviction and interleaved lanes before enabling registration.
   Retain the L47 shared-core tests while closing full DD registration. Keep acquisition after dequeue and reject stale evictions. Verify post-fork cold loads and transaction borrowing before declaring parity.
   Keep the L48 registered consumer probe separate from the strict full-server gate. Route storage misses to the SQL owner. Never inherit observer borrows in process workers. Require real HTTP, crypto and encoder ownership before running that ELF.
+  Preserve L49 live KV continuity, expiry and observer isolation. Extend to Memory read grants and the real batch dispatcher before claiming transaction parity.
   Verify standalone signal ownership in the real DD poll loop. Keep process termination separate from request interrupts and generation drain.
   Test the native Scriptw driver on DD compiler output under matched load, with stamped resumes and interruption evidence.
   Test restored native routes, socket resets mid-execution, stale generations and worker teardown. Profile cold compilation separately from warm calls.

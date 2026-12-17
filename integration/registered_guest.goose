@@ -16,11 +16,11 @@ import platform.tcp;
 import linux.completion;
 import linux.poll;
 
-fn prepare(key: i64, source: const u8[:]) {
+fn prepare(key: i64, source: const u8[:], bindings: const u8[:] = "") {
     var out: u8[>..] = [];
     var logs: u8[>..] = [];
     var err: u8[>..] = [];
-    assert(scriptw_compile(key,source,"",err));
+    assert(scriptw_compile(key,source,bindings,err));
     assert(dd_scriptw_step(key,"",0,out,logs,err) == -2);
     assert(script_keys[SYNC_LANE] == 0 && script_threads[SYNC_LANE] < 0);
 }
@@ -33,6 +33,9 @@ fn main() {
     let source = "const state={n:0}; export default {fetch(req) { const a=new Uint8Array(2097152); if(state.n!==0 || a[2097151]!==0) return new Response('leak'); state.n=1; a[2097151]=1; return new Response('first'); }}";
     prepare(1,source);
     prepare(2,"export default {fetch(req) {return new Response('second');}}");
+    var bindings: u8[>..] = [0];
+    put_bytes_u32(bindings,"KV");
+    prepare(3,"export default {async fetch(req,env) {return new Response(await env.KV.get('hello'));}}",bindings);
     var request = HttpRequest {};
     var wire: u8[>..] = [];
     assert(scriptw_request(request,"GET","https://fixture.example.com/",wire));
@@ -52,7 +55,8 @@ fn main() {
         if key == 1 { assert(body[..] == "first"); } else { assert(body[..] == "second"); }
     }
     var err: u8[>..] = [];
-    assert(!scriptw_compile(3,source,"",err) && err[..] == "new module requires a new generation");
+    lookup(fd,wire);
+    assert(!scriptw_compile(4,source,"",err) && err[..] == "new module requires a new generation");
     assert(core_threads[0] >= 0 && script_owners[0] == 0 && script_owners[1] == 0);
     script_shutdown();
     for slot in guests { assert(slot.id == 0); }

@@ -1,0 +1,50 @@
+"""Pinned stock writer for the registered DD guest. Never loaded into the ELF."""
+from contextlib import closing
+from pathlib import Path
+import re
+import select
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+import test_event as ev
+
+
+def run(stage, src):
+    ddl = (src/"dd_storage.goose").read_text()
+    with tempfile.TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp)/"shard.db", isolation_level=None)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        for table in ("state_floor","worker_kv","memory_state","memory_meta","memory_commands","memory_outbox"):
+            create, = re.findall('"('+"CREATE TABLE IF NOT EXISTS "+table+' [^"]+)"', ddl)
+            db.execute(create)
+        db.execute("INSERT INTO state_floor VALUES(1,100)")
+        db.executemany("INSERT INTO worker_kv VALUES(?,?,?,?,'text',0,1)",
+                       [("fixture","KV","hello",b"before"), ("other","KV","hello",b"wrong-worker"),
+                        ("fixture","other","hello",b"wrong-binding"), ("fixture","KV","other",b"wrong-key")])
+        with ev.adopt_orphans(), subprocess.Popen([stage/"probe.elf","--allow-files",".","--"], cwd=tmp, env={},
+                start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                bufsize=0) as proc:
+            try:
+                for line in (b"before\n",b"expired\n",b"suspended\n"):
+                    if not select.select([proc.stdout], [], [], 30)[0]:
+                        raise TimeoutError("missing guest suspension")
+                    actual = proc.stdout.readline()
+                    if actual != line:
+                        raise AssertionError((actual, line, proc.communicate(timeout=5)))
+                update = db.execute("UPDATE worker_kv SET value=?, version=2 WHERE worker='fixture' AND binding='KV' AND key='hello'", (b"after-commit",))
+                assert update.rowcount == 1
+                out, err = proc.communicate(input=b"commit\n",timeout=15)
+            finally:
+                joined = ev.drain_group(proc)
+        assert (joined, proc.returncode, out, err) == (0, 0, b"after-commit\nregistered core 32 replies\n", b""), (joined, proc.returncode, out, err)
+        assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() == (0,0,0)
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    print("registered core 32 replies, live KV suspension and resume, no remaining children")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or not __debug__:
+        raise SystemExit("requires audited probe and staged server")
+    run(*map(Path,sys.argv[1:]))

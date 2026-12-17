@@ -26,6 +26,14 @@ def bind(host):
     host = cut(host, "            if io.pending_op == 1 {", "            io.reply.append(task.data);")
     host = cut(host, "    // A trap or deadline can interrupt", "    var op: i64 = -2;")
     host = replace(host, "        let first = memory && buf[ends[1]] == 'p';\n", "")
+    # Only the scheduler can use the database handle or its version.
+    # Memory still needs the expected revision to order release.
+    host = replace(host, "    var msg = ScriptTask { lane: lane, key: key,",
+                   "    let local_token = StorageToken { expected: token.expected, .. };\n"
+                   "    var msg = ScriptTask { lane: lane, key: key,")
+    host = replace(host, "deadline: deadline, token: token, ..", "deadline: deadline, token: local_token, ..")
+    host = replace(host, "    if task.key == SCRIPTW_EVICT {\n",
+                   "    assert(task.token.observer == -1 && task.token.version == -1);\n    if task.key == SCRIPTW_EVICT {\n")
     owner = (ROOT/"integration/guest_owner.goose").read_text()
     declarations = block(host, "extern fn dd_guest_interrupt", "root struct ScriptIO")
     signatures = re.findall(r"extern (fn dd_guest_\w+\(.*?\)(?: -> i64)?) =", declarations)

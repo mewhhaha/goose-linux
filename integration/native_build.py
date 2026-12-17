@@ -132,8 +132,12 @@ def compile_host(work, restart, bridge=False, event=False, *, server=None, lower
         compiler = block(wasm,"const READABLE_JS:","var g_pool_wasm") + block(wasm,"fn scriptw_compile(","const DD_LOG")
         compiler = compiler.replace('embed_file("dd_', 'embed_file("guest/dd_')
         request = block((server/"dd_worker.goose").read_text(),"fn scriptw_request(","// --- Invoke a worker\x27s fetch")
+        storage = (server/"dd_storage.goose").read_text()
+        params = block(storage, "root struct SqlParams", "fn sqlp_blob") + block(storage, "fn kv_params", "fn kv_write_params")
+        query = block((server/"dd_scheduler.goose").read_text(), '"SELECT value FROM worker_kv WHERE', '", p);')
+        kv = 'const LOOKUP: const u8[:] = '+query+'";\n'+(ROOT/"integration/registered_kv.goose").read_text()
         (tree/"src/guest/registered_guest.goose").write_text(
-            (ROOT/"integration/registered_guest.goose").read_text()+request+compiler)
+            (ROOT/"integration/registered_guest.goose").read_text()+request+compiler+params+kv)
         w.build_linux_host(goosew, flags("probe.wasm", 4194304), "guest/registered_guest.goose")
         lower(work/"probe.wasm",work/"ready.wasm")
     if lower is not None:

@@ -1494,7 +1494,7 @@ test first. Keep L37 as the baseline without this private linker.
   normal scheduler operation avoids borrowing a connection after fork.
   A diagnostic build measured a 1,561,007-byte validation capture with
   the SQL registry reachable and 1,155 bytes after removing that path.
-  Keep the 256 KiB startup and 64 KiB queue caps. The probe verifies
+  Keep the 256 KiB startup and 64 KiB queue caps. The original L48 probe verified
   registration and guest execution, not SQL traffic through worker queues.
   Shared transactions, hot module admission after fork and cache and shard
   provisioning still require dedicated consumer tests.
@@ -1514,3 +1514,30 @@ Exact Wasm and linker signatures are checked in full_dd_native.py.
 Implement these via typed owner interfaces. HTTP cancellation and
 encoder teardown must reach the process that owns the in-flight state.
 Never send an in-process library pointer to a previously forked worker.
+
+## L49 — suspended KV reads and deadline isolation
+
+The L48 command now also compiles a third real guest with a KV binding.
+The pinned stock SQLite 3.46.1 process creates an isolated shard from
+DD's schema and holds the WAL open. It seeds three distractor rows
+and one matching blob. Open the shard in the Goose owner only after the
+worker forks. Use DD's exact scheduler SELECT, kv_params and dd_db_query.
+The fixture drives the submit and completion edges of the scheduler
+directly. It does not run DD's batch dispatcher or assign production
+binding permissions.
+
+1. Require a real Scriptw lookup for KV and hello. Check the SQL frame,
+   resume the warm lane, parse the HTTP response and verify the value.
+2. Wait for a second get to suspend. Let its own absolute deadline pass.
+   Require the exact resource-limit error after a cancellation reply.
+3. Reuse the lane. After suspension and before lookup, commit a change
+   from the independent writer. Require the observer version to advance,
+   a new read and a response containing the new value. The worker must
+   see no observer ID or version and report no local reads or point hits.
+4. Reject the stale observer after close. Join, checkpoint to an empty
+   WAL and verify stock integrity. Require zero orphaned children.
+
+Both direct profiles passed with SQLite 2bb7bbe. Include this in the
+required private L48 job. The 14 full-server imports remain blocked.
+Next test cancellation with Memory read grants and real batched
+dispatch before allowing transaction ownership across executors.
