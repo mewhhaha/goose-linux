@@ -837,3 +837,30 @@ in every fresh direct module. Use `python3 integration/sql_abi.py MODULE SRC`
 to repeat against the emitted file and prepared DD source directory.
 [SQL_ABI.md](SQL_ABI.md) documents the ownership and acceptance contract.
 Keep L23 strict until the real host implementations link and run.
+
+## L28 — private Scriptw image after linear memory growth
+
+Run `python3 integration/test_snapshot.py` in both direct profiles.
+C32 profiling found repeated initialization on every large turn. The JS
+guest grew from 30 to 34 pages and successfully reset its globals. The
+interpreter then discarded a 1,966,080 byte image solely because the
+current byte length differed. DD's native RESTORE already handles growth.
+
+For the staged streaming interpreter, allow reset only after DD's own
+eligibility checks and successful dd_state(0). Require one private dense
+memory32, ordinary 64 KiB pages, no atomic access, shared memory or host
+view, and consistent current size, page count and store accounting. Copy
+the pristine image and restore all three sizes together between turns.
+The saved immutable image stays within the existing 3 MiB budget. Decline
+reuse on inconsistency. Keep DD's fresh fuel, cancellation, store retirement
+and exceptional-turn paths. This is a host lifecycle operation between
+requests. No guest can invoke a memory shrink or restore on live frames.
+
+Require exactly one initialization across four different 256 KiB streaming
+responses followed by a buffered response. Each invocation must see the
+initial JS counter and only its own request bytes. The probe poisons the
+discarded tail, regrows it through the actual wtime allocator and checks
+every word for zero. L24 checks timer, disconnect, short writes, deadlines
+and failure. L26 and the paired codecs C32 gate check both restored versions.
+Keep this extension isolated to the pinned test consumer until the upstream
+store exposes a supported private reset contract.

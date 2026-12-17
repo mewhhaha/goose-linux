@@ -63,6 +63,10 @@ def interpreted(src, *, streams=False):
         cut("        while r.kind == wrt::OutcomeKind.Suspended", "        if r.kind != wrt::OutcomeKind.Returned")
     cut("if script_state(eng,s,io,2)", "budget = eng.config.limits.fuel", "if script_state(eng,s,io,2) {\n                    ")
     cut("            } else if io.native != 0", "            } else if s.mems")
+    if streams:
+        cut("            } else if s.mems[0].is_flat0 && image.len", "            return wtype::err_ok();",
+            "            } else if !restore_private_image(s,image[..]) { budget = 0; }\n")
+        host += (Path(__file__).parent / "restore_dense.goose").read_text()
     change("if entry.native != 0 { dd_guest_close(entry.native); }", "assert(entry.native == 0);")
     cut("    var mode: u8[>..] = [];", "    script_cache.tick += 1;",
         "    let native: i64 = 0;\n    let tag: u64 = 0;\n")

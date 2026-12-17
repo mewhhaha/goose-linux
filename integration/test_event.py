@@ -66,9 +66,9 @@ class Stats:
 
 
 @contextmanager
-def server(elf, source, count, deadline=12000, cwd=None):
+def server(elf, source, count, deadline=12000, cwd=None, *, stderr=None):
     with subprocess.Popen([elf, *(["--allow-files", ".", "--"] if cwd else []), str(count), str(deadline)], cwd=cwd, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, start_new_session=True) as p:
+                          stdout=subprocess.PIPE, stderr=stderr, start_new_session=True) as p:
         try:
             p.stdin.write(source)
             p.stdin.close()

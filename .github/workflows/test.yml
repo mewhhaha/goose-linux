@@ -37,6 +37,7 @@ jobs:
       - run: python3 integration/test_scheduler.py
       - run: python3 integration/test_transport.py
       - run: python3 integration/test_event.py
+      - run: python3 integration/test_snapshot.py
       - name: Report full upstream DD link blocker
         run: python3 integration/full_dd.py --check-blocker
       - run: echo '::notice::Private HTTPS worker check requires its own checkout. See L13.'
