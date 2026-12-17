@@ -75,17 +75,47 @@ def verify(stock,elf):
                     port = servers.enter_context(io.serve(binary,data,reference,None))
                     for _ in range(2):
                         status,body=io.call(port,"read")
-                        if reference:
-                            assert status==200,body[:200]
-                            if mode=="default":
-                                assert json.loads(body)==expected,body[:180]
-                            else:
-                                assert body==name.encode()
+                        assert status==200,body[:200]
+                        if mode=="default":
+                            assert json.loads(body)==expected,body[:180]
                         else:
-                            error = b"memory snapshot load failed" if mode=="default" else b"Memory operation failed"
-                            assert status==500 and error in body, (status,body[:180])
+                            assert body==name.encode()
                     assert io.call(port,"healthz")== (200,b'{"ok":true}')
-                    print(mode,"stock" if reference else "BLOCKED direct",status,flush=True)
+                    print(mode,"stock" if reference else "direct",status,flush=True)
+
+
+def snapshot_limits(stock,exe):
+    # The SQLite cap counts projected bytes. A backslash is escaped again
+    # when DD wraps the structured BLOB in its outer JSON string.
+    for raw in ("a"*440, "\\"*220, "b"*510):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            io.prepare(root,stock,"default",1000)
+            data = root/"data"
+            db = data/"state/shard-12.db"
+            blob = json.dumps({"$dd":1,"o":[],"r":raw},separators=(",",":")).encode()
+            projected = 1000*(7+len(blob))
+            expected = json.dumps(dict(version="1",items=[
+                dict(k=f"k{i:04d}",v=blob.decode(),e="v1") for i in range(1,1001)
+            ]),separators=(",",":"))
+            assert (projected>524288)==(len(raw)==510)
+            with closing(sqlite3.connect(db)) as conn, conn:
+                assert conn.execute("UPDATE memory_state SET value=?",(blob,)).rowcount==1000
+                assert conn.execute("PRAGMA integrity_check").fetchall()==[("ok",)]
+            for ref,binary in [(True,stock),(False,exe)]:
+                with tempfile.TemporaryDirectory() as clone:
+                    copy = Path(clone)/"data"
+                    shutil.copytree(data,copy)
+                    with io.serve(binary,copy,ref,None) as port:
+                        for _ in range(2):
+                            status,body=io.call(port,"read")
+                            if projected>524288 and not ref:
+                                assert status==500 and b"memory snapshot load failed" in body
+                            else:
+                                assert status==200 and body==raw.encode(),(status,body[:100])
+                            assert io.call(port,"healthz")== (200,b'{"ok":true}')
+                        print("snapshot projected/JSON bytes",projected,len(expected),
+                              "stock" if ref else "direct",status,flush=True)
 
 
 if __name__=="__main__":
@@ -102,4 +132,6 @@ if __name__=="__main__":
         raise SystemExit(0)
     if len(sys.argv)!=3:
         raise SystemExit("requires pinned SQLite, stock DD and the registered server")
-    verify(*map(Path,sys.argv[1:]))
+    stock,indexed=map(Path,sys.argv[1:])
+    verify(stock,indexed)
+    snapshot_limits(stock,indexed)

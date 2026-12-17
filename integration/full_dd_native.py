@@ -47,7 +47,7 @@ def imports(module, missing):
 
 # Keep the exact L70 control in sql_registration. The ordinary paired
 # server uses the indexed owner. Historical negative controls stay pinned.
-INDEXED = "d35ccaf28bb5f0067330e368a38f4ed31eb6a8a6"
+INDEXED = "70ae376246e96d94dfb29328c77e045690e1e339"
 
 
 def check(args, revision, save=None):
@@ -80,6 +80,7 @@ def check(args, revision, save=None):
             live_registered.install(tree)
             if revision == INDEXED:
                 import read_cost
+                live_registered.install_snapshot(tree)
                 read_cost.install_scope(tree)
             if exercise:
                 http_registration.wire_store(work,tree)
@@ -127,7 +128,7 @@ def check(args, revision, save=None):
                 if revision == INDEXED:
                     subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -uB "$@"',
                                     "memory",dd.ROOT/"integration/memory_contract.py",args.read_cost.resolve(),
-                                    save/INDEXED],cwd=work,check=True,timeout=100)
+                                    save/INDEXED],cwd=work,check=True,timeout=150)
                     subprocess.run(["bash","-ec",'source scripts/reference.sh && /usr/bin/python3 -uB "$@"',
                                     "reads",dd.ROOT/"integration/read_cost.py",args.read_cost.resolve(),
                                     save/owner.OWNER,save/INDEXED],cwd=work,check=True,timeout=480)
@@ -189,5 +190,5 @@ if __name__ == "__main__":
                 check(args,pin,Path(tmp))
     else:
         if args.deployment:
-            print("::notice::L73 matched stock read cost NOT RUN. Supply --read-cost STOCK_DD.")
+            print("::notice::L78 matched stock read cost NOT RUN. Supply --read-cost STOCK_DD.")
         check(args,INDEXED if args.https and not args.exercise_js else owner.OWNER)

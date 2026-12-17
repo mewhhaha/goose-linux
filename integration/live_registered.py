@@ -178,6 +178,20 @@ def watch_sql(src):
                               "let n = wait_sql(poll, wait_ms);"))
 
 
+def install_snapshot(src):
+    isolates = src/"dd_isolates.goose"
+    text = replace(isolates.read_text(),"    assert(qput(msg));\n    dd_notify();\n    let result = js_get_answer(js_self);","""    if op == 5 {
+        snapshot_serial++;
+        msg.num = snapshot_serial;
+    }
+    assert(qput(msg));
+    dd_notify();
+    let result = if op == 5 { receive_snapshot(js_self,msg.num) } else { js_get_answer(js_self) };""")
+    text = replace(text,"            js_send_answer(slot, answer);","""            if msg.op == 5 { send_snapshot(msg,answer); }
+            else { js_send_answer(slot, answer); }""")
+    isolates.write_text(text+"\n"+Path(__file__).with_name("js_snapshot.goose").read_text())
+
+
 def install(src):
     server = src/"dd_server.goose"
     text = replace(server.read_text(),"    if !rt_init(g_srv.data_dir[..], false, false) {", """    assert(g_srv.data_dir.len == 0 && g_srv.private_token.len > 0);

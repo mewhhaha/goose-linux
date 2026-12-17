@@ -279,14 +279,15 @@ def series(stock_dd,builds,modes):
                     traced,counts,initial = run(*args,True,4,label=="scoped")
                     assert traced==status
                     # Separate negative controls from comparable latency.
-                    supported = label in ("stock","scoped") or size==10 or (label=="indexed" and mode in ("list","point"))
+                    supported = label!="L70" or size==10
                     assert status == (200 if supported else 500),(mode,label,status)
                     if label=="L70" and supported:
                         assert counts[1] == 4*12*4096 and counts[3] == 4*(32+4120*frames),counts
                     if label=="indexed" and supported:
                         ordinary = initial,counts[:2]
                         statements = 42 if mode=="list" else 1
-                        assert counts[1] > 0 and counts[1] <= 4*4096*(300 if mode=="list" else 16), counts
+                        pages = 224 if mode=="list" else 61 if mode=="default" else 7 if size==1000 else 5
+                        assert counts[1] == 4*4096*pages,counts
                         assert counts[3] == 4*statements*(32+4120*frames), counts
                     if label=="scoped":
                         assert ordinary == (initial,counts[:2]), (ordinary,initial,counts)
@@ -302,6 +303,8 @@ if __name__ == "__main__":
     if sqlite3.sqlite_version != "3.46.1":
         raise SystemExit("requires pinned stock SQLite")
     stock_dd,control,indexed = map(Path,sys.argv[1:])
-    print("::warning::L73 requires explicit 500 controls for compact split Memory roots and the default JS snapshot. These paths remain BLOCKED.")
+    print("::notice::Historical L70 remains an explicit 500 control for large shards. Indexed Memory and KV require HTTP 200.")
+    from read_freshness import verify
+    verify(stock_dd,indexed)
     series(stock_dd,[("L70",control),("indexed",indexed),("scoped",indexed)],
            [("point",10),("compact",1000),("point",1000),("default",1000),("list",100000)])

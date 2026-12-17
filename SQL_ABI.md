@@ -358,3 +358,30 @@ the compact point request reports Memory operation failed. Successful
 stock controls and explicit candidate errors do not establish parity.
 The SQLite owner owns both storage corrections. Update the expectations
 only after the actual candidate returns the validated stock results.
+
+## L78 signed Memory replies
+
+SQLite 70ae376246e96d94dfb29328c77e045690e1e339 owns the split-tree
+admission and full snapshot projection. No second pager or replacement
+SQL is needed in Linux. The old snapshot call reached js_send_answer
+with more than 64 KiB. A failed qput assertion closed the connection.
+The disposable server now frames op 5 replies through the original typed
+answer inbox. JS still receives exactly one owned string for each call
+and sees the original null result on storage error.
+
+The sender has one blocked consumer per slot. A request serial lives
+in the worker and accompanies each chunk on that private inbox. The
+consumer checks slot, serial, operation, declared size, offset, kind
+and exact chunk length before publishing any JS value. Both sides must
+belong to the same live isolate. A dead worker with stale queue state
+still requires the existing process recovery policy. The serial does
+not support live replacement of a JS process on a dirty inbox.
+
+The SQLite allowance is 524288 projected text and BLOB bytes including
+keys and encoding, with 1024 live entries. Escaping can expand one byte
+into six ASCII bytes. Allow at most 32768 more bytes for object syntax,
+separators and a decimal revision. One result therefore occupies at most
+3178496 bytes across at most 52 chunks of 61440 bytes. This stays within
+the depth of 64 and existing 65536-byte record limit including headers.
+No mark or SQL statement is retained by the queue. Peak VM allocations
+and mixed traffic at the theoretical upper bound remain unverified.

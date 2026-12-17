@@ -155,3 +155,8 @@ the clean fork boundary free of databases, listeners and client sockets.
 Compare L77 ordinary and synchronous scoped reads separately. Keep the
 L70 control fixed. Hand off compact tree correctness and snapshot queries
 to the SQLite provider. Do not retain marks across a yield or request.
+
+Keep DD JS reply framing local to the staged consumer until its queue
+ownership and cancellation can be reviewed upstream. Do not widen the
+kernel queue or replace a full Memory snapshot with a point operation.
+Use the owner projection budget and verify escaped bytes separately.

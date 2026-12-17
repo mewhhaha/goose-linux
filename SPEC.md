@@ -2599,3 +2599,30 @@ validations plus ten 32-byte header checks instead of 42 validations.
 This selector does not change ordinary DD behavior. The 1344-byte
 standalone measurement under a continuous mark is a different lifetime.
 Memory callbacks and compact shards retain L74's explicit blocked status.
+
+## L78 — Actual Memory callbacks and fresh reads
+
+Pin SQLite 70ae376246e96d94dfb29328c77e045690e1e339 at the ordinary
+registered boundary. Use the same L70 provider control and stock fixture
+as L77. The L74 snapshot and compact point, all indexed L73 workloads
+and the opted-in scoped list must now return 200 with stock results.
+The unchanged L70 server remains a historical error control on the
+large cases. Keep pinning the first frame for the two L73 series.
+
+[The answer protocol](SQL_ABI.md#l78-signed-memory-replies) applies only
+to the registered JS snapshot request. Run integration/memory_contract.py
+through --read-cost. Require the stock and native 1000-field callbacks
+twice, including exceptional exits and handle expiry. In separate fresh
+copies test normal and backslash-heavy structured values with identical
+projected size. DD must deliver each complete JSON value without changing
+the record limit. A projection above the SQLite budget must return the
+actual load error twice and keep the public listener responsive. Stock
+has no such bound in this fixture.
+
+Before timing, integration/read_freshness.py mutates k090001 under a stock
+writer while the old stock view remains pinned. Require the old and new
+views, full ordered DD page and updated value, then release the old view,
+truncate the WAL from stock and re-read. Repeat with new commits after
+WAL recreation in stock DD and both direct modes. No other owner can
+retain a blocking reader mark after the request. Keep these mutations
+out of the byte accounting series.
