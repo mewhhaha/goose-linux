@@ -2648,3 +2648,41 @@ explicitly scoped. No prefix survives unlock, suspension or return to
 the socket loop. The 72- and 247-page SQLite storage fixtures and the
 69- and 230-page Linux callback fixtures use different synthetic keys
 and layouts. A pass in one harness cannot stand in for the other.
+
+## L80 — Cancel and replace a DD snapshot reader
+
+Use the L79 pins. Both profiles of the registered --read-cost gate
+must run [the transfer cases](integration/test_snapshot_transfer.py) on
+the same signed-deployment executable as the Memory and KV read gates.
+The test runs against a stock-created catalog, 1000 fields or 100000
+keys and loopback sockets. No production listener or default changes.
+
+* Capture the original isolate instance in its thread entry. For DD
+  op 5 bind the RPC to that instance and the currently executing direct
+  fetch ID. The loop checks the generation before calling DD and before
+  each queued part. The worker checks instance, slot, serial and exact
+  offset, including for a terminal null. Discard the entire provisional
+  string on cancellation. The original 64 KiB record limit applies.
+* A uniquely owned direct fetch can detect a reset while copying its
+  reply. Match the live stream, connection and single pin. A nonblocking
+  poll observes errors or full close. Never consume request data to
+  detect close. Do not infer cancellation from a read half-close.
+  Use DD's js_abort, retire the heap, consume the terminal response,
+  and join through the normal js_trim path before reuse.
+* The explicit --test-snapshot-cuts flag parks after one or three
+  chunks, outside SQL and queue locks. Between the marker and a real
+  TCP reset, a separate stock writer commits a new revision and runs
+  TRUNCATE. Require four cancellations on one server, exact old child
+  removal, stable parent descriptor count, a new child and strictly
+  newer generation in the same slot, the exact new value each time,
+  then restart, a normal read and a write-half-closed client.
+* --test-list-cancel with --test-scoped-list retires the slot after
+  DD has read the page but before ending the scope. Require a discard
+  status of zero and HTTP 500 for that specific cancellation. A stock
+  writer must truncate each of 32 nonempty WALs before the replacement
+  performs two identical successful reads. No reader marks survive.
+* The reset path covers one attributable direct fetch. An ambiguous
+  shared slot cannot safely be aborted on one peer's behalf. Async JS
+  continuations with no direct stream ID, cancellation after the last
+  part and abrupt death with a dirty shared queue remain outside this
+  guarantee. An abnormal process exit still fences the scheduler.

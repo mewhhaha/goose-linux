@@ -264,7 +264,7 @@ deployment client consumes the signed provider APIs from those archives.
 
 Add `--read-cost /absolute/path/to/stock/dd_server` to the registered
 `--persist --deployment` command. The stock executable must match the
-digest in integration/test_handoff.py. This rebuilds both L70 and L79,
+digest in integration/test_handoff.py. This rebuilds both L70 and L80,
 checks each unchanged signed server and runs the disposable local
 #83 and #84 read fixtures. Run each direct profile. The test reports
 the first route, warm p50 and p95 separately from traced base and WAL

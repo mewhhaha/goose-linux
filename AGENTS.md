@@ -165,3 +165,9 @@ Use scope v1 with the executor's original generation and token on all
 exits. A cancelled or retired read cannot publish bytes. Keep tests for
 delivery after actual worker replacement and stock WAL reset. Never
 carry outstanding reader marks into an asynchronous transfer.
+
+Retain the real socket reset and nonempty WAL checkpoint tests whenever
+changing DD op 5 or scope delivery. Long term, carry explicit stream
+ownership across async JS continuations and prove safe cancellation for
+multiplexed clients before broadening the single-fetch rule. A shared
+queue with an abruptly lost owner remains fail-stop.

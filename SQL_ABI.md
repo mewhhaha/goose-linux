@@ -385,3 +385,21 @@ separators and a decimal revision. One result therefore occupies at most
 the depth of 64 and existing 65536-byte record limit including headers.
 No mark or SQL statement is retained by the queue. Peak VM allocations
 and mixed traffic at the theoretical upper bound remain unverified.
+
+## L79 and L80 handoff
+
+SQLite 80d881be842827508e49fe9587f4e00c6d9c0988 is installed without
+the sibling's old integration patch. On the optional synchronous list
+path only, the executor calls begin_reads_v1 with the positive JS slot
+instance and pairs the issued token with that original instance in
+end_reads_v1. Only 1 permits delivery. A zero result drops the answer.
+Negative results are fatal to that executor. A snapshot uses DD's
+ordinary statement lifetime and completes all storage work before
+framing. No pager state, token or database handle crosses the queue.
+
+For an op 5 request the otherwise unused kind and id fields carry
+instance and current direct fetch ID respectively. The response id
+echoes the instance. The existing num field remains the RPC serial.
+A terminal null is empty and identifies the next expected offset. The
+receiver must drop any prefix and the old worker must finish and join
+before a new generation can reuse the inbox. See L80 for the limits.

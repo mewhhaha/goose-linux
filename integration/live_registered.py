@@ -183,13 +183,48 @@ def install_snapshot(src):
     text = replace(isolates.read_text(),"    assert(qput(msg));\n    dd_notify();\n    let result = js_get_answer(js_self);","""    if op == 5 {
         snapshot_serial++;
         msg.num = snapshot_serial;
+        msg.kind = snapshot_instance;
+        msg.id = snapshot_origin;
     }
     assert(qput(msg));
     dd_notify();
     let result = if op == 5 { receive_snapshot(js_self,msg.num) } else { js_get_answer(js_self) };""")
     text = replace(text,"            js_send_answer(slot, answer);","""            if msg.op == 5 { send_snapshot(msg,answer); }
             else { js_send_answer(slot, answer); }""")
-    isolates.write_text(text+"\n"+Path(__file__).with_name("js_snapshot.goose").read_text())
+    # The registered thread entry already receives the trusted slot instance.
+    text = replace(text, "    js_self = slot;", "    snapshot_instance = instance;\n    js_self = slot;")
+    text = replace(text,"        let ok = ready && js_call(vm, dev, msg);","""        snapshot_origin = if msg.kind == JS_FETCH { msg.id } else { 0 };
+        let ok = ready && js_call(vm, dev, msg);
+        snapshot_origin = 0;""")
+    text = replace(text,"            if !js_slots[slot].aborted { js_bridge(msg, answer); }",
+                   """            if !js_slots[slot].aborted && (msg.op != 5 || msg.kind == js_slots[slot].instance) {
+                js_bridge(msg,answer);
+            }""")
+    text += "\n"+Path(__file__).with_name("js_snapshot.goose").read_text()
+    text += "\n"+Path(__file__).with_name("snapshot_cuts.goose").read_text()
+    text = replace(text,"        let lane = js_slots[req.slot];","""        wait_for_reset(req,peer,pos,total);
+        let lane = js_slots[req.slot];""")
+    text = replace(text,"        if end == total { return; }","""        if end == total {
+            if test_snapshot_cuts {
+                assert(!test_cut_next);
+                report_cut("complete",req.slot,req.kind,end);
+                test_cut_next = true;
+            }
+            return;
+        }""")
+    text = replace(text,"    thread_wait(lane.thread);\n    js_slots[slot] = JsSlot {};","""    thread_wait(lane.thread);
+    if test_retiring_slot == slot {
+        test_retiring_slot = -1;
+        report_cut("joined",slot,lane.thread,0);
+    }
+    js_slots[slot] = JsSlot {};""")
+    isolates.write_text(text)
+    server = src/"dd_server.goose"
+    server.write_text(replace(server.read_text(),'        else if s == "--test-stage-loss"',
+                       '''        else if s == "--test-snapshot-cuts" { test_snapshot_cuts = true; }
+        else if s == "--test-list-cancel" { test_list_cancel = true; }
+        else if s == "--test-stage-loss"'''))
+
 
 
 def install(src):
@@ -279,7 +314,7 @@ def read_templates(proc,elf):
 
 
 @contextmanager
-def launch(elf, root, cut=0, *, report_launcher=False):
+def launch(elf, root, cut=0, *, report_launcher=False, read_cut=None):
     public, private = free_port(), free_port()
     while public == private:
         private = free_port()
@@ -287,6 +322,10 @@ def launch(elf, root, cut=0, *, report_launcher=False):
     args = [elf,"--allow-files",".","--","--bind-public-addr",f"127.0.0.1:{public}",
             "--bind-private-addr",f"127.0.0.1:{private}","--private-token",token,
             "--data-dir","","--public-base-domain","example.com"]
+    if read_cut is not None:
+        assert not cut and not report_launcher and read_cut in ("snapshot","list")
+        args.extend(["--test-snapshot-cuts"] if read_cut=="snapshot" else
+                    ["--test-scoped-list","--test-list-cancel"])
     if report_launcher:
         args.append("--test-launcher")
     if cut:

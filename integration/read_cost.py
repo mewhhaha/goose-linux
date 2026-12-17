@@ -137,11 +137,20 @@ def install_scope(src):
         let token = if scoped { ddsql::begin_reads_v1(generation) } else { 0 };
         if scoped && token <= 0 { reply.kind = VK_NULL; return; }
         let listed = """+call+""";
+        if scoped && test_list_cancel {
+            test_list_cancel = false;
+            test_retiring_slot = msg.slot;
+            js_abort(msg.slot,"cancel list before delivery");
+        }
         let lane = js_slots[msg.slot];
         let deliver = listed && generation > 0 && !lane.aborted && !lane.retiring && lane.instance == generation;
         let released = if scoped { ddsql::end_reads_v1(generation, token, deliver) } else { 1 };
         // Never reuse an executor with uncertain read-mark ownership.
         assert(released >= 0);
+        if scoped && test_retiring_slot == msg.slot {
+            assert(released == 0);
+            report_cut("discard",msg.slot,generation,token);
+        }
         if !deliver || released != 1 {""")
     worker.write_text("import sqlite.sql_abi;\nvar test_read_scope: bool = false;\n"+text)
     server = src/"dd_server.goose"
