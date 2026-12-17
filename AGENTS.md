@@ -103,3 +103,9 @@ two-phase catalog and reader grants distinct and test descriptor lifetime.
 Longer term, lift the admission pause with supervised generation handoff
 only after proving the same ownership, lease and old-response guarantees.
 Never bypass signed admission or inherit test-only authority in service.
+
+Preserve L65's grouped loss checks. Next isolate queue-owning dispatchers
+from the shared Goose queue locks. Keep a supervisor-owned intent until
+a generation has terminated or a validated record has been accepted.
+Use the same endpoint, ownership and recovery tests for any future
+shared-thread backend. Never repair an abandoned lock by clearing it.

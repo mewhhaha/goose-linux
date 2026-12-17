@@ -15,8 +15,8 @@ fn stage_group(work: ServerGroup&, tx: sqlite::ChangeSet&, floor: i64) -> bool {
     work.job.floor = floor;
     let staged = apply_staged_group(tx,work.job,work.result,work.rows)
         && work.rows.len <= 49152 && (work.result.committed == 0) == (tx.numbers.len == 0);
-    if staged && (work.job.cut == 1 || work.job.cut == 3) {
-        assert(work.result.committed == 1 && tx.numbers.len > 0);
+    if staged && (work.job.cut == 1 || work.job.cut == 3 || work.job.cut == 4) {
+        assert(work.result.committed == work.job.group_count && tx.numbers.len > 0);
         stop_writer(work.channel);
     }
     return staged;
@@ -91,27 +91,70 @@ fn write_receipt(channel: i64, job: SqlJob&) {
     put_i64_le(packet,memory.expected);
     if done { packet.append(rows[..]); }
     if linux::write(channel,packet[..]) != packet.len { exit(1); }
-    if job.cut == 2 { stop_writer(channel); }
+    if job.cut == 2 || job.cut == 5 { stop_writer(channel); }
     exit(0);
 }
 
-fn saved_receipt(job: const SqlJob&) -> ddsql::Evidence {
-    if !job.memory || job.group_count != 0 { return ddsql::Evidence.Unavailable; }
-    let data = job.batch[job.name_len..];
+// Store decoded JSON bytes while building all evidence views. JSON escapes
+// may live in the parser scratch arena, which is reused for the next item.
+struct Claim {
+    worker: i64, binding: i64, key: i64, token: i64, end: i64,
+}
+
+fn claim(bytes: u8[>..]&, parts: Claim[>..]&, worker: const u8[:], data: const u8[:],
+         binding: i64, key_end: i64) -> bool {
+    if key_end >= data.len || data[key_end] != 'c' { return false; }
     var doc: json::Node[>..] = [];
     var dec: u8[>..] = [];
-    let root, err = json::parse(data[job.key_end+1..],doc,dec);
-    if err.len > 0 || !root { return ddsql::Evidence.Unavailable; }
+    let root, err = json::parse(data[key_end+1..],doc,dec);
+    if err.len > 0 || !root { return false; }
     let key = json::member(root,"idem_key");
-    guard key else { return ddsql::Evidence.Unavailable; }
+    guard key else { return false; }
     let result = json::member(root,"idem_result");
-    guard result else { return ddsql::Evidence.Unavailable; }
+    guard result else { return false; }
     let k, valid = json::as_string(key);
     let v, ok = json::as_string(result);
-    if !valid || !ok || k.len == 0 { return ddsql::Evidence.Unavailable; }
-    let entity = sqlite::Key { job.batch[..job.name_len],data[..job.binding_len],
-        data[job.binding_len..job.key_end] };
-    let commands = [ddsql::SavedCommand { entity,k,v }];
+    if !valid || !ok || k.len == 0 { return false; }
+    bytes.append(worker);
+    let a = bytes.len;
+    bytes.append(data[..key_end]);
+    bytes.append(k);
+    let b = bytes.len;
+    bytes.append(v);
+    parts.push(Claim { a,a+binding,a+key_end,b,bytes.len });
+    return true;
+}
+
+fn saved_receipt(job: const SqlJob&) -> ddsql::Evidence {
+    var bytes: u8[>..] = [];
+    var parts: Claim[>..] = [];
+    let b = job.batch[..];
+    if job.memory {
+        if !claim(bytes,parts,b[..job.name_len],b[job.name_len..],job.binding_len,job.key_end) {
+            return ddsql::Evidence.Unavailable;
+        }
+    } else {
+        if !valid_group(job,job.token) { return ddsql::Evidence.Unavailable; }
+        var pos = 0;
+        for _ in job.group_count {
+            let n = get_u32_le(b,pos) as i64;
+            let binding = get_u32_le(b,pos+4) as i64;
+            let key = get_u32_le(b,pos+8) as i64;
+            let len = get_u32_le(b,pos+12) as i64;
+            pos += 24;
+            if !claim(bytes,parts,b[pos..pos+n],b[pos+n..pos+n+len],binding,key) {
+                return ddsql::Evidence.Unavailable;
+            }
+            pos += n+len;
+        }
+    }
+    var commands: ddsql::SavedCommand[..8] = [];
+    var start = 0;
+    for p in parts {
+        let entity = sqlite::Key { bytes[start..p.worker],bytes[p.worker..p.binding],bytes[p.binding..p.key] };
+        commands.push(ddsql::SavedCommand { entity,bytes[p.key..p.token],bytes[p.token..p.end] });
+        start = p.end;
+    }
     let reader = local_shard(job.token,false);
     if reader <= 0 { return ddsql::Evidence.Unavailable; }
     let evidence = ddsql::reconcile_group(reader,job.floor,commands[..]);
@@ -148,19 +191,19 @@ fn isolated_commit(job: SqlJob&, result: MemoryResult&, rows: u8[>..]&) -> bool 
     // proven version floor. Quarantine everything that lacks exact proof.
     let evidence = saved_receipt(job);
     if evidence == ddsql::Evidence.Published {
-        result.floor = job.floor+1;
-        result.committed = 1;
+        result.committed = max(1,job.group_count);
+        result.floor = job.floor+result.committed;
     } else if evidence != ddsql::Evidence.Prior { result.floor = -1; }
     if job.cut != 0 {
         assert(status == 9);
-        if job.cut == 1 {
+        if job.cut == 1 || job.cut == 4 {
             assert(n <= 0 && evidence == ddsql::Evidence.Prior);
             write_stdout("prior\n");
         } else if job.cut == 3 {
             assert(n <= 0 && evidence == ddsql::Evidence.Unavailable);
             write_stdout("quarantined\n");
         } else {
-            assert(n >= 40 && get_i64_le(packet,16) == 1 && evidence == ddsql::Evidence.Published);
+            assert(n >= 40 && get_i64_le(packet,16) == max(1,job.group_count) && evidence == ddsql::Evidence.Published);
             write_stdout("discarded published receipt\n");
         }
         flush_stdout();

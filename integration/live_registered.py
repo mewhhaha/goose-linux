@@ -47,8 +47,32 @@ def install_workers(dest, src):
     if db < 0 { return -1; }
     if !init_state_shard_schema(db) {""")
     text = replace(text,"struct SqlJob {","struct SqlJob {\n    cut: i64 = 0,")
+    # A startup-only barrier holds one ready guest callback until a
+    # second distinct entity has finished its own snapshot. After release
+    # DD alone chooses, orders and encodes the adjacent commits.
+    sched = replace(sched,"// A callback owns its entity", """const FETCH_GROUP_HOLD: i64 = 7;
+var held_callback: i64 = -1;
+
+// A callback owns its entity""")
+    sched = replace(sched, "    g_fetch.jobs[slot] = job;\n}\n\nconst FETCH_GROUP_HOLD", r"""    g_fetch.jobs[slot] = job;
+    if loss_cut >= 4 && pending_commit(slot) {
+        if held_callback < 0 {
+            held_callback = slot;
+            g_fetch.jobs[slot].state = FETCH_GROUP_HOLD;
+            write_stdout("callback ready\n");
+            flush_stdout();
+        } else {
+            assert(g_fetch.jobs[held_callback].shard == job.shard);
+            g_fetch.jobs[held_callback].state = FETCH_WAIT;
+            held_callback = -1;
+        }
+    }
+}
+
+const FETCH_GROUP_HOLD""")
     sched = replace(sched,"SqlJob { db: db, token: shard,", "SqlJob { db: shard+1, token: shard,")
-    sched = replace(sched, "        if db < 0 || !qput(request) {", """        if request.memory && pending_write {
+    sched = replace(sched, "        if db < 0 || !qput(request) {", """        if pending_write {
+            if loss_cut >= 4 { assert(request.group_count == 2); }
             request.cut = loss_cut;
             loss_cut = 0;
         }
@@ -118,6 +142,8 @@ def install(src):
         if s == "--test-stage-loss" { loss_cut = 1; }
         else if s == "--test-receipt-loss" { loss_cut = 2; }
         else if s == "--test-unkeyed-loss" { loss_cut = 3; }
+        else if s == "--test-group-stage" { loss_cut = 4; }
+        else if s == "--test-group-receipt" { loss_cut = 5; }
         else if s == "--help" || s == "-h" {""")
     text = replace(text, "    init_fetches();","    g_srv.script_timeout_ms = 5000;\n    init_fetches();")
     server.write_text("import sqlite.sql_abi;\n"+text)
@@ -168,7 +194,8 @@ def launch(elf, root, cut=0):
             "--bind-private-addr",f"127.0.0.1:{private}","--private-token",token,
             "--data-dir","","--public-base-domain","example.com"]
     if cut:
-        args.append({1:"--test-stage-loss",2:"--test-receipt-loss",3:"--test-unkeyed-loss"}[cut])
+        args.append({1:"--test-stage-loss",2:"--test-receipt-loss",3:"--test-unkeyed-loss",
+                     4:"--test-group-stage",5:"--test-group-receipt"}[cut])
     with ev.adopt_orphans(), subprocess.Popen(args,cwd=root,env={},start_new_session=True,
             stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0) as p:
         try:
@@ -190,7 +217,7 @@ def launch(elf, root, cut=0):
         assert not count
 
 
-def stock_memory(root, keys):
+def stock_memory(root, keys, *, paired=False):
     # Read a copy without the original shared index. Stock owns recovery.
     with tempfile.TemporaryDirectory() as tmp:
         src = root/"state/shard-12.db"
@@ -207,6 +234,18 @@ def stock_memory(root, keys):
             def value(n):
                 return ('{"$dd":1,"o":[],"r":%d}' % n).encode()
             assert rows("* FROM state_floor") == [(1,count)]
+            if paired and keys:
+                commands = [("73","first",1),("86","second",2)]
+                assert rows("* FROM memory_meta ORDER BY entity_key") == [
+                    ("w","M",e,i,1) for e,_,i in commands]
+                assert rows("* FROM memory_state ORDER BY entity_key") == [
+                    ("w","M",e,"count",value(1),"v1",0,i) for e,_,i in commands]
+                assert rows("* FROM memory_commands ORDER BY revision") == [
+                    ("w","M",e,k,value(1),i) for e,k,i in commands]
+                assert rows("entity_key,effect_id,revision,ordinal,kind,payload_blob,status,attempt_count "
+                            "FROM memory_outbox ORDER BY revision") == [
+                    (e,str(i)+":0",i,0,"counter",value(1),"pending",0) for e,_,i in commands]
+                return
             assert rows("* FROM memory_meta") == ([("w","M","73",count,1)] if count else [])
             assert rows("* FROM memory_state") == ([("w","M","73","count",value(count),"v1",0,count)] if count else [])
             assert rows("* FROM memory_commands ORDER BY revision") == [
@@ -393,6 +432,47 @@ def loss(elf, deployment, cut):
         print("PASS SIGKILL, activation, shard reuse, restart and rollback",cut,flush=True)
 
 
+
+def grouped_loss(elf, deployment, cut):
+    # 73 and 86 hash to shard 12 for w/M. Hold one ready callback at
+    # the test barrier so both enter DD's ordinary adjacent-commit branch.
+    cmd = deployment("first")
+    cmd["source"] = replace(cmd["source"], 'env.M.get("73")', 'env.M.get(retry?"86":"73")')
+    def request(port,path,status=200):
+        return ev.read(port,path,status,host="w.example.com")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with launch(elf,root,cut) as (port,post,proc):
+            first = post("/v1/deploy",cmd)["deployment_id"]
+            route(port,"first")
+            with ThreadPoolExecutor(2) as pool, ev.request(
+                    port,"bulk",host="w.example.com",encoding="gzip",body=ev.BLOCK,slow=True
+                    ) as client, ev.response(client) as reply:
+                assert reply.chunked and reply.getheader("Content-Encoding") == "gzip"
+                prefix = reply.read(128)
+                a = pool.submit(request,port,"count",500)
+                milestone(proc,b"callback ready")
+                b = pool.submit(request,port,"retry",500)
+                milestone(proc,b"writer paused")
+                assert not a.done() and not b.done()
+                assert request(port,"ok") == b"first"
+                os.kill(writer_pid(proc,elf),signal.SIGKILL)
+                milestone(proc,b"prior" if cut==4 else b"discarded published receipt")
+                for pending in a,b:
+                    assert b"Memory operation failed" in pending.result(timeout=5)
+                assert zlib.decompress(prefix+reply.read(),31) == ev.BLOCK*8
+            assert request(port,"ok") == b"first"
+            if cut==5:
+                assert request(port,"count") == request(port,"retry") == b"first/1"
+        stock(root,first,{first:cmd["source"]},worker="w")
+        stock_memory(root,[] if cut==4 else ["first","second"],paired=True)
+        with launch(elf,root) as (port,_,_):
+            assert request(port,"count") == request(port,"retry") == b"first/1"
+        stock_memory(root,["first","second"],paired=True)
+        print("PASS grouped callback loss, existing gzip client, stock rows and restart",cut,flush=True)
+
+
 def run(elf,work):
     source = ev.javascript(work).decode()
     source = replace(source, 'fetch(req) {\n    if (req.url.endsWith("/bulk")) {', """fetch(req,env) {
@@ -414,6 +494,8 @@ def run(elf,work):
                     config=dict(runtime="scriptw",public=True,bindings=[dict(type="memory",binding="M")]),
                     temporary=False)
 
+    for cut in (4,5):
+        grouped_loss(elf,deployment,cut)
     for cut in (1,2,3):
         loss(elf,deployment,cut)
 

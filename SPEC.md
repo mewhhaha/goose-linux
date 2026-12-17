@@ -2137,3 +2137,28 @@ from these two cases.
 | --- | ---: | --- |
 | -O0 | 25.988 | 897fddd2e5e38a615f5b5ac1c37e76b6aebc1c2261bcf55fdfdd5c9344e4e217 |
 | -O2 | 55.512 | e1f9524b418b8677ff368017bb4422fadec755716021b725d718c4e6df3624f5 |
+
+## L65 — grouped callback recovery
+
+Run the L64 paired entry. With a startup-only test flag, hold a ready
+callback before DD admits its commit. Run a second independent callback
+for w/M/86 alongside w/M/73. Both map to shard 12. Release the barrier
+and require DD's own scheduler to assemble a single two-element batch.
+Only the disposable launcher enables this schedule.
+
+Interrupt the writer before sealing and again after close with a queued
+success, in independent launches. Both affected HTTP requests must fail.
+Require another route to answer while the writer is stopped. Keep an
+existing gzip client connected through the loss and check its trailer
+and entire body. The supervisor must use the pinned owner's ordered
+group receipt check on a new reader. Decode keys and serialized results
+into owned buffers before taking views. A proven publication advances the
+floor by exactly the command count. An unknown, partial, unkeyed or
+divergent group cannot authorize another write.
+
+Require no rows for the first cut and exactly two commands, entity states,
+versions and outbox effects for the second. Check stock integrity and the
+active deployment after shutdown. After restart, client requests with
+the original keys must produce one effect per entity in total. Both
+profiles passed these cases. This tests durable effects. A response
+lost after commit still cannot be reported as delivered.
