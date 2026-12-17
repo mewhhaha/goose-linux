@@ -744,3 +744,38 @@ The external codecs gate can supply an encoder at the scheduler boundary.
 This is a selected server path with real interpreter continuations. Process
 queues still lack native shared-thread semantics, DD native guest interruption
 and the complete L23 link. No production or general server claim.
+
+## L25 — persistent active deployment selection through L24
+
+Required command for paired validation, in each profile
+
+    python3 integration/test_routes.py ../goose-sqlite
+
+Provide a read-only checkout containing the L12 SQLite pin
+`dbe93e56f897e47c2c8084ce982a833032fb070b`. Its reference script
+verifies the stock SQLite library, CLI and source ID independently.
+For a paired runner, provide the local path as GOOSE_SQLITE and set
+the GOOSE_REQUIRE_SQLITE repository variable to 1. Missing input or
+revision must fail. Ordinary single-repo CI tests the missing-input
+failure and announces omitted private coverage. No new token needed.
+
+Run DD's actual schema, insertion, activation and LEFT JOIN SQL on
+stock SQLite. Produce a closed DELETE-mode backup. Permit the candidate
+only its disposable directory. Use the L12 snapshot reader and project
+the composite join into DD's framed result for sql_decode. Exercise DD's
+rt_restore_from_storage, Scriptw branch of rt_prepare_worker, synchronous
+startup lane, publication into an empty runtime, public route lookup and
+actual deferred fetches. Require the selected deployment even when a newer
+version exists, a second public worker, a hidden private worker, a change
+of active ID across restart and byte-for-byte unchanged backup. Reject
+dangling and wrong-owner IDs, journal sidecars and invalid source before
+binding. The harness treats any restore failure as fatal.
+
+Supported input is deliberately narrow. Use one to four permanent workers,
+UTF-8 source up to 64 KiB, no initialization I/O, no asset headers,
+empty arrays for assets and modules and exactly the serialized Scriptw
+configuration in active.goose. The control image is a trusted offline
+snapshot up to 16 MiB. The reader scans history per active key. Production
+still needs transactional statement execution, online updates and the
+remaining host imports in L23. This gate exercises neither private HTTP
+deployment nor a live database. Keep SQL execution in goose-sqlite.
