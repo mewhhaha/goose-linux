@@ -83,6 +83,7 @@ export fn gl_spawn(worker: i64, ptr: i64, len: i64, contained: i64) -> i64 {
         buffer_set(slot,id);
         buffer_set(slot+8,pid);
         buffer_set(slot+16,1);
+        buffer_set(slot+24,0);
         return id;
     }
     host_fail();
@@ -91,12 +92,15 @@ export fn gl_spawn(worker: i64, ptr: i64, len: i64, contained: i64) -> i64 {
 
 export fn gl_wait(id: i64, want_error: i64, meta: i64) -> i64 {
     if id < 1 || buffer_get(gl_runtime()+8) != 0 { return -1; }
-    let slot = gl_state()+((id-1)%GL_WORKERS)*32;
+    let base = gl_state();
+    let slot = base+((id-1)%GL_WORKERS)*32;
     if buffer_get(slot) != id || buffer_get(slot+16) == 0 { return -1; }
     // Joining one worker cannot hide a fatal exit in another. Only use a
     // blocking wait when no sibling can fail while this worker is parked.
-    let base = gl_state();
+    // Normal worker exits bump base+4080 and wake this futex immediately;
+    // the 1 ms fallback catches unexpected SIGKILL/trap exits in siblings.
     while buffer_get(slot+8) != 0 {
+        let seen = buffer_get(base+4080);
         var other = false;
         for i in GL_WORKERS {
             let peer = base+i*32;
@@ -105,29 +109,55 @@ export fn gl_wait(id: i64, want_error: i64, meta: i64) -> i64 {
                 if buffer_get(peer+8) != 0 { other = true; }
             }
         }
-        gl_reap(slot,!other);
-        if buffer_get(slot+8) != 0 { gs_os_sleep_ms(1); }
+        // If our target worker already marked slot+24 before exit_group(0),
+        // reap it with a blocking wait4 immediately instead of sleeping 1 ms.
+        gl_reap(slot, !other || buffer_get(slot+24) != 0);
+        if buffer_get(slot+8) != 0 {
+            var delay: i64[2] = [0, 1000000];
+            let _ = view_futex(base+4080, 0, seen, delay);
+        }
     }
     buffer_set(slot+16,0);
     return 1;
 }
 
-// Queue header words: type plus one, lock, depth limit (zero means default),
-// first slot, count, wake sequence. Type keys are zero-extended Wasm i32s.
+// Queue header words: 0=type+1, 8=lock, 16=depth limit, 24=first slot,
+// 32=count, 40=wake sequence, 48=lock waiters, 56=empty waiters.
+fn gl_acquire_ring(q: i64) {
+    if buffer_cas(q+8,0,1) == 0 { return; }
+    let start = view_now();
+    var wait: i64[2] = [0,1000000];
+    // Register waiter count atomically around futex sleep.
+    loop {
+        let w = buffer_get(q+48);
+        if buffer_cas(q+48,w as u64,(w+1) as u64) == w as u64 { break; }
+    }
+    loop {
+        if buffer_cas(q+8,0,1) == 0 { break; }
+        let _ = view_futex(q+8,0,1,wait);
+        if buffer_cas(q+8,0,1) == 0 { break; }
+        if view_now()-start > 5000000000 { host_fail(); }
+    }
+    loop {
+        let w = buffer_get(q+48);
+        if buffer_cas(q+48,w as u64,(w-1) as u64) == w as u64 { break; }
+    }
+}
+
 fn gl_lock(base: i64, key: i64) -> i64 {
-    for i in GL_QUEUES {
+    let want = key+1;
+    let start_i = key & (GL_QUEUES-1);
+    for step in GL_QUEUES {
+        let i = (start_i + step) & (GL_QUEUES-1);
         let q = base+GL_BASE+i*GL_RING;
-        let seen = buffer_cas(q,0,(key+1) as u64) as i64;
-        if seen != 0 && seen != key+1 { continue; }
-        if buffer_cas(q+8,0,1) != 0 {
-            let start = view_now();
-            var wait: i64[2] = [0,1000000];
-            loop {
-                let _ = view_futex(q+8,0,1,wait);
-                if buffer_cas(q+8,0,1) == 0 { break; }
-                if view_now()-start > 5000000000 { host_fail(); }
-            }
+        var seen = buffer_get(q);
+        if seen == 0 {
+            seen = buffer_cas(q,0,want as u64) as i64;
+            if seen != 0 && seen != want { continue; }
+        } else if seen != want {
+            continue;
         }
+        gl_acquire_ring(q);
         return q;
     }
     host_fail();
@@ -136,8 +166,10 @@ fn gl_lock(base: i64, key: i64) -> i64 {
 
 fn gl_unlock(q: i64) {
     let _ = buffer_cas(q+8,1,0);
-    var zero: i64[2] = [0;2];
-    let _ = view_futex(q+8,1,1,zero);
+    if buffer_get(q+48) != 0 {
+        var zero: i64[2] = [0;2];
+        let _ = view_futex(q+8,1,1,zero);
+    }
 }
 
 export fn gl_qlimit(key: i64, limit: i64) -> i64 {
@@ -160,9 +192,12 @@ export fn gl_qput(key: i64, ptr: i64, len: i64) -> i64 {
     store_copy(p+8,store_address(ptr),len);
     buffer_set(q+32,count+1);
     buffer_set(q+40,(buffer_get(q+40)+1)&0xffffffff);
+    let wake = buffer_get(q+56) != 0;
     gl_unlock(q);
-    var zero: i64[2] = [0;2];
-    let _ = view_futex(q+40,1,1,zero);
+    if wake {
+        var zero: i64[2] = [0;2];
+        let _ = view_futex(q+40,1,1,zero);
+    }
     return 1;
 }
 
@@ -172,10 +207,15 @@ export fn gl_qget(key: i64, timed: i64, ms: i64, meta: i64) -> i64 {
     let ctx = gl_runtime();
     let index = if buffer_get(ctx+8) == 0 { 0 } else { buffer_get(ctx+32) };
     let staging = base+4096+index*GL_PACKET;
-    let start = view_now();
+    let start = if timed != 0 && ms > 0 { view_now() } else { 0 };
     let bound = if ms <= 0 { 0 } else if ms > 9223372036854 { 9223372036854775807 } else { ms*1000000 };
+    var waiting = false;
     loop {
         let q = gl_lock(base,key);
+        if waiting {
+            buffer_set(q+56, buffer_get(q+56)-1);
+            waiting = false;
+        }
         let count = buffer_get(q+32);
         if count > 0 {
             let first = buffer_get(q+24);
@@ -194,16 +234,38 @@ export fn gl_qget(key: i64, timed: i64, ms: i64, meta: i64) -> i64 {
             guest_store(meta,header);
             return 1;
         }
+        if timed != 0 && ms <= 0 {
+            gl_unlock(q);
+            return 0;
+        }
         let seen = buffer_get(q+40);
         gl_unlock(q);
+        // Short spin before parking on futex eliminates kernel syscalls on
+        // responsive ping-pong IPC while remaining bounded.
+        var spun = false;
+        for s in 512 {
+            if buffer_get(q+32) > 0 { spun = true; break; }
+        }
+        if spun { continue; }
+        let q1 = gl_lock(base,key);
+        if buffer_get(q1+32) > 0 { gl_unlock(q1); continue; }
+        let seen2 = buffer_get(q1+40);
+        buffer_set(q1+56, buffer_get(q1+56)+1);
+        waiting = true;
+        gl_unlock(q1);
         var ns: i64 = 50000000;
         if timed != 0 {
             let left = bound-(view_now()-start);
-            if left <= 0 { return 0; }
+            if left <= 0 {
+                let q2 = gl_lock(base,key);
+                buffer_set(q2+56, buffer_get(q2+56)-1);
+                gl_unlock(q2);
+                return 0;
+            }
             if left < ns { ns = left; }
         }
         var delay: i64[2] = [0,ns];
-        let rc = view_futex(q+40,0,seen,delay);
+        let rc = view_futex(q+40,0,seen2,delay);
         if rc == -110 { gl_check_workers(base); }
         else if rc != 0 && rc != -4 && rc != -11 { host_fail(); }
     }

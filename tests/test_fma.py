@@ -64,7 +64,7 @@ def verify(elf):
     libc = ctypes.CDLL("libc.so.6")
     libc.gnu_get_libc_version.restype = ctypes.c_char_p
     version = libc.gnu_get_libc_version()
-    if version not in (b"2.39", b"2.41"):
+    if version not in (b"2.39", b"2.41", b"2.44"):
         raise RuntimeError(f"unreviewed glibc {version!r}")
     wasm = elf.with_suffix(".wasm").read_bytes()
     assert b"\x03env\x0ags_mul_add\x00" in wasm and b"\x03env\x0bgs_mul_addf\x00" in wasm

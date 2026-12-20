@@ -14,16 +14,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
 OPT = os.getenv("GOOSE_OPT", "-O2")
-GOOSE = "goose-to-wasm-v2026.6-2-linux-x64"
-REV = "5349e35a9270489c0b3c622598d2223ea6611d55"
+GOOSE = "goose-to-wasm-v2026.6-11-linux-x64"
+REV = "fcbf0e5e9870585465c47ddda02c0326fea78d5c"
 ARCHIVES = [
-    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-2/{GOOSE}.tar.gz",
-     "657e8b1a0c5cda9d3ee6511df7162bd46efd991dbfda9a17d563f0ebea4c1228"),
-    ("https://github.com/mewhhaha/wtime/releases/download/v0.14.0/"
-     "wtime-aot-v0.14.0-x86_64-unknown-linux-gnu.tar.gz",
-     "a644f9a08e5052436e789c1bdd5c9bfed0be24699f2f9012e5482bda67516e44"),
+    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-11/{GOOSE}.tar.gz",
+     "03bb4290216171d92a93bb64f0231bc86b3941b0fdc831951495f32c4c0a9b20"),
+    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.4/"
+     "wtime-aot-v0.18.4-x86_64-unknown-linux-gnu.tar.gz",
+     "ba500fc871c266666832b08ac325ab6297c5c53a407a7fda4908eeb366d796ad"),
     (f"https://codeload.github.com/mewhhaha/wtime/tar.gz/{REV}",
-     "dd5d4e6ed1918a6ac9756e7cc4f4fdc09e69db8e9ce9284234b0aae1efe2cb94"),
+     "4fca038aa5b5388791efbe482a4eb11770e62d697a855fb6a66089880500c275"),
 ]
 
 
@@ -101,13 +101,16 @@ def install_runner_bindings(wtime_root):
         ("if k != wtype::ValKind.I64 && (i < slices", "if !fused && k != wtype::ValKind.I64 && (i < slices"),
         ("if k != wtype::ValKind.I32 && k != wtype::ValKind.I64 { x64_jmp(a, fail);",
          "if !fused && k != wtype::ValKind.I32 && k != wtype::ValKind.I64 { x64_jmp(a, fail);"),
+        ("    support_enter(a, init);",
+         "    if slices == 0 { gl_fast_call(a, name, fail); }\n    support_enter(a, init);"),
     ]:
         if text.count(old) != 1:
             raise SystemExit("unexpected x64 process call ABI")
         text = text.replace(old, new)
     backend.write_text(text + (ROOT / "support/fma_x64.goose").read_text()
                        + (ROOT / "support/affinity.goose").read_text()
-                       + (ROOT / "support/scheduler_x64.goose").read_text())
+                       + (ROOT / "support/scheduler_x64.goose").read_text()
+                       + (ROOT / "support/fast_x64.goose").read_text())
     # The pinned x64 launcher's context is 1024 bytes. Reserve its last
     # word for private mapping metadata and 960..999 for workers. Assert the layout on each build.
     host = (aot / "x64_host.goose").read_text()
@@ -119,14 +122,25 @@ def install_runner_bindings(wtime_root):
             ('if group == "env" && process_import(name) {',
              'if (group == "env" && process_import(name)) || gl_binding(m, imp).len != 0 {'),
         ],
+        "x64_vreg.goose": [
+            ('    let cs = cold_stubs;',
+             '    if op == 0x10 && gl_vreg_fma(a, vs, m, offsets, func_lbls, ins.a) { return true, ip + 1; }\n    let cs = cold_stubs;'),
+        ],
         "x64_asm.goose": [
-            ('platform_call: i64 = -1,', 'platform_call: i64 = -1, gl_restart: i64 = -1,'),
+            ('platform_call: i64 = -1,', 'platform_call: i64 = -1, gl_restart: i64 = -1, gl_fma64_idx: i64 = -1, gl_fma32_idx: i64 = -1,'),
         ],
         "x64_codegen.goose": [
             ('let entry_lbl = x64_new_label(a);', """let entry_lbl = x64_new_label(a);
     if !cdylib {
+        var gl_fn_idx: i64 = 0;
         for imp in m.imports {
-            if gl_binding(m,imp) == "gl_spawn" { a.gl_restart = x64_new_label(a); break; }
+            if imp.kind == wdec::ImportKindTag.Func || imp.kind == wdec::ImportKindTag.ExactFunc {
+                let gl_b = gl_binding(m,imp);
+                if gl_b == "gl_spawn" && a.gl_restart < 0 { a.gl_restart = x64_new_label(a); }
+                else if gl_b == "gl_fma64" { a.gl_fma64_idx = gl_fn_idx; }
+                else if gl_b == "gl_fma32" { a.gl_fma32_idx = gl_fn_idx; }
+                gl_fn_idx += 1;
+            }
         }
     }"""),
             ('if process && (process_import(name) ||',
@@ -140,7 +154,7 @@ def install_runner_bindings(wtime_root):
             ('if command >= 0 { x64_ret(a); x64_bind(a,command); }',
              'if command >= 0 { x64_ret(a); x64_bind(a,command); }\n    gl_dispatch(a,m,func_lbls,trap_lbl,exit_lbl);'),
             ('x64_add_ri(a, true, R14, 1024);      // globals at R14',
-             'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,1016,0);'),
+             'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,1016,0);\n    gl_probe_fma(a);'),
             ('&& mod_name == "env" && process_import(name) { return true; }',
              '&& ((mod_name == "env" && process_import(name)) || gl_binding(m, imp).len != 0) { return true; }'),
             ('if wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span)) {',
