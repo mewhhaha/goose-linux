@@ -339,6 +339,42 @@ fn gl_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         // Args: [RSP+40]=ptr, [RSP+32]=size, [RSP+24]=fd, [RSP+16]=offset, [RSP+8]=op
         let slow = x64_new_label(a);
         x64_mov_rm(a, true, RAX, RSP, 8); // op
+        if name == "wt_read" {
+            let not_pread = x64_new_label(a);
+            let fstat_ret = x64_new_label(a);
+            x64_test_rr(a, true, RAX, RAX);
+            x64_jcc(a, CC_NE, not_pread);
+            x64_mov_rm(a, true, RSI, RSP, 40); // ptr
+            x64_mov_rm(a, true, RDX, RSP, 32); // size
+            host_range(a, RSI, RDX, fail);
+            x64_add_rr(a, true, RSI, R12);     // guest buffer
+            x64_mov_rm(a, true, RDI, RSP, 24); // fd
+            x64_mov_rm(a, true, R10, RSP, 16); // offset
+            x64_mov_ri32(a, RAX, 17);          // pread64
+            x64_syscall(a);
+            host_return(a, 5, true);
+
+            x64_bind(a, not_pread);
+            x64_cmp_ri(a, true, RAX, 3);       // fstat
+            x64_jcc(a, CC_NE, slow);
+            x64_mov_rm(a, true, RDX, RSP, 32); // size
+            x64_cmp_ri(a, true, RDX, 144);
+            x64_jcc(a, CC_L, slow);
+            x64_mov_rm(a, true, RSI, RSP, 40); // ptr
+            x64_mov_ri32(a, RDX, 144);
+            host_range(a, RSI, RDX, fail);
+            x64_add_rr(a, true, RSI, R12);     // guest stat buffer
+            x64_mov_rm(a, true, RDI, RSP, 24); // fd
+            x64_mov_ri32(a, RAX, 5);           // fstat
+            x64_syscall(a);
+            x64_test_rr(a, true, RAX, RAX);
+            x64_jcc(a, CC_L, fstat_ret);
+            x64_mov_ri32(a, RAX, 144);
+            x64_bind(a, fstat_ret);
+            host_return(a, 5, true);
+            x64_bind(a, slow);
+            return;
+        }
         x64_test_rr(a, true, RAX, RAX);
         x64_jcc(a, CC_NE, slow);
         x64_mov_rm(a, true, RSI, RSP, 40); // ptr
@@ -347,9 +383,149 @@ fn gl_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_add_rr(a, true, RSI, R12);     // guest buffer
         x64_mov_rm(a, true, RDI, RSP, 24); // fd
         x64_mov_rm(a, true, R10, RSP, 16); // offset
-        x64_mov_ri32(a, RAX, if name == "wt_read" { 17 } else { 18 }); // pread64 / pwrite64
+        x64_mov_ri32(a, RAX, 18);          // pwrite64
         x64_syscall(a);
         host_return(a, 5, true);
+        x64_bind(a, slow);
+        return;
+    }
+
+    if name == "wt_ctl" {
+        // Args: [RSP+24]=fd, [RSP+16]=op, [RSP+8]=arg
+        let slow = x64_new_label(a);
+        let not_close = x64_new_label(a);
+        let not_trunc = x64_new_label(a);
+        let not_fsync = x64_new_label(a);
+        let do_sys = x64_new_label(a);
+        x64_mov_rm(a, true, RAX, RSP, 16); // op
+        x64_mov_rm(a, true, RDI, RSP, 24); // fd
+        x64_test_rr(a, true, RAX, RAX);
+        x64_jcc(a, CC_NE, not_close);
+        x64_mov_ri32(a, RAX, 3);           // close
+        x64_jmp(a, do_sys);
+
+        x64_bind(a, not_close);
+        x64_cmp_ri(a, true, RAX, 2);
+        x64_jcc(a, CC_NE, not_trunc);
+        x64_mov_rm(a, true, RSI, RSP, 8);  // size
+        x64_mov_ri32(a, RAX, 77);          // ftruncate
+        x64_jmp(a, do_sys);
+
+        x64_bind(a, not_trunc);
+        x64_cmp_ri(a, true, RAX, 3);
+        x64_jcc(a, CC_NE, not_fsync);
+        x64_mov_ri32(a, RAX, 74);          // fsync
+        x64_jmp(a, do_sys);
+
+        x64_bind(a, not_fsync);
+        x64_cmp_ri(a, true, RAX, 4);
+        x64_jcc(a, CC_NE, slow);
+        x64_mov_ri32(a, RAX, 75);          // fdatasync
+
+        x64_bind(a, do_sys);
+        x64_syscall(a);
+        host_return(a, 3, true);
+        x64_bind(a, slow);
+        return;
+    }
+
+    if name == "wt_open" {
+        // Fast path for single-component leaf names (1..255 bytes, no '/', '\', NUL, ".", "..").
+        // Args: [RSP+32]=ptr, [RSP+24]=len, [RSP+16]=fd, [RSP+8]=flags
+        let slow = x64_new_label(a);
+        let slow_pop = x64_new_label(a);
+        let copy_loop = x64_new_label(a);
+        let not_dot = x64_new_label(a);
+        let no_creat = x64_new_label(a);
+        let retry = x64_new_label(a);
+        let done_open = x64_new_label(a);
+        x64_mov_rm(a, true, RCX, RSP, 24); // len
+        x64_cmp_ri(a, true, RCX, 1);
+        x64_jcc(a, CC_L, slow);
+        x64_cmp_ri(a, true, RCX, 255);
+        x64_jcc(a, CC_G, slow);
+        x64_mov_rm(a, true, RSI, RSP, 32); // ptr
+        host_range(a, RSI, RCX, fail);
+        x64_add_rr(a, true, RSI, R12);     // guest path
+        x64_mov_rm(a, true, R8, RSP, 16);  // fd
+        x64_mov_rm(a, true, R9, RSP, 8);   // flags
+        x64_mov_rr(a, true, RDX, RCX);     // save len
+
+        // Stack layout: [RSP+0..24]=open_how, [RSP+24]=retry_count, [RSP+32..288]=path
+        x64_sub_ri(a, true, RSP, 288);
+        x64_mov_rr(a, true, RDI, RSP);
+        x64_add_ri(a, true, RDI, 32);
+        x64_bind(a, copy_loop);
+        x64_load_disp8_zx(a, RAX, RSI, 0);
+        x64_test_rr(a, false, RAX, RAX);
+        x64_jcc(a, CC_E, slow_pop);
+        x64_cmp_ri(a, false, RAX, 47);     // '/'
+        x64_jcc(a, CC_E, slow_pop);
+        x64_cmp_ri(a, false, RAX, 92);     // '\'
+        x64_jcc(a, CC_E, slow_pop);
+        x64_store_disp8(a, RDI, 0, RAX);
+        x64_add_ri(a, true, RSI, 1);
+        x64_add_ri(a, true, RDI, 1);
+        x64_sub_ri(a, true, RCX, 1);
+        x64_jcc(a, CC_NE, copy_loop);
+        x64_xor_rr(a, false, RAX, RAX);
+        x64_store_disp8(a, RDI, 0, RAX);   // NUL terminator
+
+        // Fall back to slow path for "." or ".."
+        x64_load_disp8_zx(a, RAX, RSP, 32);
+        x64_cmp_ri(a, false, RAX, 46);     // '.'
+        x64_jcc(a, CC_NE, not_dot);
+        x64_cmp_ri(a, true, RDX, 1);
+        x64_jcc(a, CC_E, slow_pop);
+        x64_cmp_ri(a, true, RDX, 2);
+        x64_jcc(a, CC_NE, not_dot);
+        x64_load_disp8_zx(a, RAX, RSP, 33);
+        x64_cmp_ri(a, false, RAX, 46);     // ".."
+        x64_jcc(a, CC_E, slow_pop);
+        x64_bind(a, not_dot);
+
+        // open_how: { flags | O_CLOEXEC, (flags & O_CREAT) ? 0666 : 0, RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS }
+        x64_mov_rr(a, true, RAX, R9);
+        x64_alu_ri(a, true, 1, RAX, 0x80000);
+        x64_mov_mr(a, true, RSP, 0, RAX);
+        x64_xor_rr(a, false, RAX, RAX);
+        x64_test_ri(a, false, R9, 64);
+        x64_jcc(a, CC_E, no_creat);
+        x64_mov_ri32(a, RAX, 438);
+        x64_bind(a, no_creat);
+        x64_mov_mr(a, true, RSP, 8, RAX);
+        x64_mov_ri32(a, RAX, 10);
+        x64_mov_mr(a, true, RSP, 16, RAX);
+        x64_mov_ri32(a, RAX, 8);
+        x64_mov_mr(a, true, RSP, 24, RAX);
+
+        x64_bind(a, retry);
+        x64_mov_rr(a, true, RDI, R8);      // dirfd
+        x64_mov_rr(a, true, RSI, RSP);
+        x64_add_ri(a, true, RSI, 32);      // path
+        x64_mov_rr(a, true, RDX, RSP);     // &how
+        x64_mov_ri32(a, R10, 24);          // sizeof(open_how)
+        x64_mov_ri32(a, RAX, 437);         // openat2
+        x64_syscall(a);
+        let not_exdev = x64_new_label(a);
+        x64_cmp_ri(a, true, RAX, -18);
+        x64_jcc(a, CC_NE, not_exdev);
+        x64_mov_ri64(a, RAX, 0xffffffffffffffff);
+        x64_jmp(a, done_open);
+        x64_bind(a, not_exdev);
+        x64_cmp_ri(a, true, RAX, -11);
+        x64_jcc(a, CC_NE, done_open);
+        x64_mov_rm(a, true, RCX, RSP, 24);
+        x64_sub_ri(a, true, RCX, 1);
+        x64_mov_mr(a, true, RSP, 24, RCX);
+        x64_jcc(a, CC_NE, retry);
+
+        x64_bind(a, done_open);
+        x64_add_ri(a, true, RSP, 288);
+        host_return(a, 4, true);
+
+        x64_bind(a, slow_pop);
+        x64_add_ri(a, true, RSP, 288);
         x64_bind(a, slow);
         return;
     }
@@ -484,6 +660,21 @@ fn gl_vreg_fma(
     if vs.xmm_live_mask != 0 { return false; }
     let idx = fidx as i64;
     if idx != a.gl_fma64_idx && idx != a.gl_fma32_idx { return false; }
+    // Verify the current module actually imports env::gs_mul_add[f] at fidx
+    // so support modules (runner.wasm / numbers.wasm) compiled into the same
+    // X64Asm are never matched by guest import indices.
+    var imp_fn: i64 = 0;
+    var matched_fma = false;
+    for imp in m.imports {
+        if imp.kind == wdec::ImportKindTag.Func || imp.kind == wdec::ImportKindTag.ExactFunc {
+            if imp_fn == idx {
+                matched_fma = gl_fma_binding(m, imp).len != 0;
+                break;
+            }
+            imp_fn += 1;
+        }
+    }
+    if !matched_fma { return false; }
     let is_f64 = idx == a.gl_fma64_idx;
     // Pop z, y, x directly into XMM2, XMM1, XMM0 using x64_vreg's float popper.
     vs_pop_float(a, vs, offsets, 2, is_f64);
