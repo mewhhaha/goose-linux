@@ -69,7 +69,7 @@ def install_runner_bindings(wtime_root):
     else if name == "sys_gl_map" { process_syscall(a, 9, 6, 0); }
     else if name == "gl_runtime" {
         x64_mov_rm(a,true,RAX,R15,SAVED_CTX);
-        x64_add_ri(a,true,RAX,960);
+        x64_add_ri(a,true,RAX,968);
         host_return(a,0,true);
     }
     else if name == "gl_slot" {
@@ -90,9 +90,6 @@ def install_runner_bindings(wtime_root):
         x64_test_rr(a,true,RAX,RAX);
         x64_jcc(a,CC_NE,parent);
         x64_mov_rr(a,true,RSP,R15);
-        x64_mov_mi32(a,true,R15,920,0);
-        x64_mov_mi32(a,true,R15,952,0);
-        x64_mov_mi32(a,true,R15,1000,0);
         x64_mov_mi32(a,true,R15,1016,0);
         x64_jmp(a,a.gl_restart);
         x64_bind(a,parent);
@@ -114,11 +111,14 @@ def install_runner_bindings(wtime_root):
                        + (ROOT / "support/affinity.goose").read_text()
                        + (ROOT / "support/scheduler_x64.goose").read_text()
                        + (ROOT / "support/fast_x64.goose").read_text())
-    # The pinned x64 launcher's context is 1024 bytes. Reserve 920, 952, 1000
-    # for the single-slot shared-region cache, 960..999 for workers, 1008 for
-    # CPUID flags, and 1016 for private mapping metadata. Assert the layout on each build.
+    # The pinned x64 launcher's context is 1024 bytes. Reserve 968..999 for
+    # workers (keeping 952 free for HTTPS vDSO, 960 for wtime FAST_DISP_SLOT,
+    # 1000 for HTTPS file_equal), 1008 for CPUID flags, and 1016 for private
+    # mapping metadata (active cache at reg+8..31). Assert the layout on each build.
     host = (aot / "x64_host.goose").read_text()
-    if "OWNER_CONTROL: i32 = 944;" not in host or any(f"= {s};" in host for s in ("920", "952", "1000", "1016")):
+    tables = (aot / "x64_tables.goose").read_text()
+    if "OWNER_CONTROL: i32 = 944;" not in host or "FAST_DISP_SLOT: i32 = 960;" not in tables \
+        or any(f"= {s};" in host for s in ("952", "968", "976", "984", "992", "1000", "1008", "1016")):
         raise SystemExit("unexpected private context layout")
     # Match the same signature at admission, support selection and binding.
     for file, edits in {
@@ -154,16 +154,16 @@ def install_runner_bindings(wtime_root):
              'if process && (name == "gl_expire" || name == "gl_pin_cpu" || name == "gl_fma64" || name == "gl_fma32" || name == "gl_spawn" || name == "gl_wait" || name == "gl_qput" || name == "gl_qget" || name == "gl_qpoll" || name == "gl_qlimit" || process_import(name) ||'),
             ('process_primitive(a, wdec::mod_slice(lib, imp.name_span),',
              'if wdec::mod_slice(lib, imp.name_span) == "gl_packet" { gl_packet_call(a,m,functions,code.failure); continue; }\n            process_primitive(a, wdec::mod_slice(lib, imp.name_span),'),
-            ('let command = if thread >= 0', """x64_mov_mi32(a,true,R15,960,0);
-    x64_mov_mi32(a,true,R15,968,0);
+            ('let command = if thread >= 0', """x64_mov_mi32(a,true,R15,968,0);
+    x64_mov_mi32(a,true,R15,976,0);
     if a.gl_restart >= 0 { x64_bind(a,a.gl_restart); }
     let command = if thread >= 0"""),
             ('if command >= 0 { x64_ret(a); x64_bind(a,command); }',
              'if command >= 0 { x64_ret(a); x64_bind(a,command); }\n    gl_dispatch(a,m,func_lbls,trap_lbl,exit_lbl);'),
             ('x64_add_ri(a, true, R14, 1024);      // globals at R14',
-             'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,920,0);\n    x64_mov_mi32(a,true,R15,952,0);\n    x64_mov_mi32(a,true,R15,1000,0);\n    x64_mov_mi32(a,true,R15,1016,0);\n    gl_probe_fma(a);'),
+             'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,1016,0);\n    gl_probe_fma(a);'),
             ('if a.implicit_guards { x64_install_guard_sigsegv(a, trap_lbl); }',
-             'if a.implicit_guards {\n        let skip_sig = x64_new_label(a);\n        x64_mov_rm(a,true,RAX,R15,968);\n        x64_test_rr(a,true,RAX,RAX);\n        x64_jcc(a,CC_NE,skip_sig);\n        x64_install_guard_sigsegv(a, trap_lbl);\n        x64_bind(a,skip_sig);\n    }'),
+             'if a.implicit_guards {\n        let skip_sig = x64_new_label(a);\n        x64_mov_rm(a,true,RAX,R15,976);\n        x64_test_rr(a,true,RAX,RAX);\n        x64_jcc(a,CC_NE,skip_sig);\n        x64_install_guard_sigsegv(a, trap_lbl);\n        x64_bind(a,skip_sig);\n    }'),
             ('&& mod_name == "env" && process_import(name) { return true; }',
              '&& ((mod_name == "env" && process_import(name)) || gl_binding(m, imp).len != 0) { return true; }'),
             ('if wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span)) {',

@@ -79,9 +79,8 @@ export fn gl_spawn(worker: i64, ptr: i64, len: i64, contained: i64) -> i64 {
         if pid == 0 {
             if sys_prctl(1,9,0,0,0) < 0 || sys_getppid() != parent { host_fail(); }
             buffer_set(ctx+8,store_address(ptr));
-            buffer_set(ctx+16,worker);
-            buffer_set(ctx+24,len);
-            buffer_set(ctx+32,i+1);
+            buffer_set(ctx+16,(worker & 0xffffffff) | (len << 32));
+            buffer_set(ctx+24,i+1);
             return 0;
         }
         buffer_set(slot,id);
@@ -236,7 +235,7 @@ export fn gl_qget(key: i64, timed: i64, ms: i64, meta: i64) -> i64 {
     guest_check(meta,12);
     let base = gl_state();
     let ctx = gl_runtime();
-    let index = if buffer_get(ctx+8) == 0 { 0 } else { buffer_get(ctx+32) };
+    let index = if buffer_get(ctx+8) == 0 { 0 } else { buffer_get(ctx+24) };
     let staging = base+4096+index*GL_PACKET;
     let start = if timed != 0 && ms > 0 { view_now() } else { 0 };
     let bound = if ms <= 0 { 0 } else if ms > 9223372036854 { 9223372036854775807 } else { ms*1000000 };
