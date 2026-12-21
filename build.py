@@ -15,15 +15,15 @@ ROOT = Path(__file__).resolve().parent
 OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
 OPT = os.getenv("GOOSE_OPT", "-O2")
 GOOSE = "goose-to-wasm-v2026.6-13-linux-x64"
-REV = "7c2d436948eb71f42f795548b0f6448beab6fd44"
+REV = "f51a55fb44b7c46a84aa19a6794a4e0adce8c2bc"
 ARCHIVES = [
     (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-13/{GOOSE}.tar.gz",
      "45a83e203fb17405bcb92fba7d3a70066d9185286fd5cd20a0077dd0d89ac7b2"),
-    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.23/"
-     "wtime-aot-v0.18.23-x86_64-unknown-linux-gnu.tar.gz",
-     "1fe125ea6e6d151f931daab6f45920ae2d1c51509863e5ee94d25f9e22381d0d"),
+    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.25/"
+     "wtime-aot-v0.18.25-x86_64-unknown-linux-gnu.tar.gz",
+     "0825604dbab3eb370cd4e2faf6b8f1e4b736015ea34b15f116f8d60ac3be8a36"),
     (f"https://codeload.github.com/mewhhaha/wtime/tar.gz/{REV}",
-     "ee5bb42ac74245bb57c63d487f25e425b1b2aec037c3ac3277441d52310ffcab"),
+     "353802428322cdc7e89ceea230be5d281033e4b302955249b40354540c75863d"),
 ]
 
 
