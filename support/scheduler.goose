@@ -69,7 +69,11 @@ export fn gl_spawn(worker: i64, ptr: i64, len: i64, contained: i64) -> i64 {
         let old = buffer_get(slot);
         if old > 9223372036854775775 { continue; }
         let id = if old == 0 { i+1 } else { old+GL_WORKERS };
-        let parent = sys_getpid();
+        var parent = buffer_get(base+4064);
+        if parent == 0 {
+            parent = sys_getpid();
+            buffer_set(base+4064,parent);
+        }
         let pid = sys_clone(0,0,0,0,0);
         if pid < 0 { host_fail(); }
         if pid == 0 {
@@ -84,6 +88,7 @@ export fn gl_spawn(worker: i64, ptr: i64, len: i64, contained: i64) -> i64 {
         buffer_set(slot+8,pid);
         buffer_set(slot+16,1);
         buffer_set(slot+24,0);
+        buffer_set(base+4072, buffer_get(base+4072) | (1 << i));
         return id;
     }
     host_fail();
@@ -100,23 +105,49 @@ export fn gl_wait(id: i64, want_error: i64, meta: i64) -> i64 {
     // Normal worker exits bump base+4080 and wake this futex immediately;
     // the 1 ms fallback catches unexpected SIGKILL/trap exits in siblings.
     while buffer_get(slot+8) != 0 {
+        // Brief bounded spin for an already-exiting worker before kernel wait.
+        if buffer_get(slot+24) == 0 {
+            for _ in 64 {
+                if buffer_get(slot+24) != 0 { break; }
+            }
+        }
         let seen = buffer_get(base+4080);
+        let mask = buffer_get(base+4072);
+        let my_bit: i64 = 1 << ((id-1)%GL_WORKERS);
         var other = false;
-        for i in GL_WORKERS {
-            let peer = base+i*32;
-            if peer != slot && buffer_get(peer+8) != 0 {
-                gl_reap(peer,false);
-                if buffer_get(peer+8) != 0 { other = true; }
+        var live_mask = mask & ~my_bit;
+        if live_mask != 0 {
+            for i in GL_WORKERS {
+                if (live_mask & (1 << i)) == 0 { continue; }
+                let peer = base+i*32;
+                if buffer_get(peer+8) != 0 {
+                    gl_reap(peer,false);
+                    if buffer_get(peer+8) != 0 { other = true; }
+                    else { buffer_set(base+4072, buffer_get(base+4072) & ~(1 << i)); }
+                } else {
+                    buffer_set(base+4072, buffer_get(base+4072) & ~(1 << i));
+                }
             }
         }
         // If our target worker already marked slot+24 before exit_group(0),
         // reap it with a blocking wait4 immediately instead of sleeping 1 ms.
         gl_reap(slot, !other || buffer_get(slot+24) != 0);
         if buffer_get(slot+8) != 0 {
-            var delay: i64[2] = [0, 1000000];
-            let _ = view_futex(base+4080, 0, seen, delay);
+            loop {
+                let w = buffer_get(base+4088);
+                if buffer_cas(base+4088, w as u64, (w+1) as u64) == w as u64 { break; }
+            }
+            if buffer_get(slot+24) == 0 && buffer_get(base+4080) == seen {
+                var delay: i64[2] = [0, 1000000];
+                let _ = view_futex(base+4080, 0, seen, delay);
+            }
+            loop {
+                let w = buffer_get(base+4088);
+                if buffer_cas(base+4088, w as u64, (w-1) as u64) == w as u64 { break; }
+            }
         }
     }
+    buffer_set(base+4072, buffer_get(base+4072) & ~(1 << ((id-1)%GL_WORKERS)));
     buffer_set(slot+16,0);
     return 1;
 }

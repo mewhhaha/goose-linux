@@ -14,16 +14,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
 OPT = os.getenv("GOOSE_OPT", "-O2")
-GOOSE = "goose-to-wasm-v2026.6-11-linux-x64"
-REV = "fcbf0e5e9870585465c47ddda02c0326fea78d5c"
+GOOSE = "goose-to-wasm-v2026.6-13-linux-x64"
+REV = "887beeb6a6188c3a74da523b608930b897b1fa35"
 ARCHIVES = [
-    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-11/{GOOSE}.tar.gz",
-     "03bb4290216171d92a93bb64f0231bc86b3941b0fdc831951495f32c4c0a9b20"),
-    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.4/"
-     "wtime-aot-v0.18.4-x86_64-unknown-linux-gnu.tar.gz",
-     "ba500fc871c266666832b08ac325ab6297c5c53a407a7fda4908eeb366d796ad"),
+    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-13/{GOOSE}.tar.gz",
+     "45a83e203fb17405bcb92fba7d3a70066d9185286fd5cd20a0077dd0d89ac7b2"),
+    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.21/"
+     "wtime-aot-v0.18.21-x86_64-unknown-linux-gnu.tar.gz",
+     "757a72cb681f0adce8c250e70b7261c846803252e5706c0df805ec17ee0b5c26"),
     (f"https://codeload.github.com/mewhhaha/wtime/tar.gz/{REV}",
-     "4fca038aa5b5388791efbe482a4eb11770e62d697a855fb6a66089880500c275"),
+     "ce208685b924e4c087ef0e30033c579c1b3f92c602212cb786983777380631fb"),
 ]
 
 
@@ -90,6 +90,9 @@ def install_runner_bindings(wtime_root):
         x64_test_rr(a,true,RAX,RAX);
         x64_jcc(a,CC_NE,parent);
         x64_mov_rr(a,true,RSP,R15);
+        x64_mov_mi32(a,true,R15,920,0);
+        x64_mov_mi32(a,true,R15,952,0);
+        x64_mov_mi32(a,true,R15,1000,0);
         x64_mov_mi32(a,true,R15,1016,0);
         x64_jmp(a,a.gl_restart);
         x64_bind(a,parent);
@@ -111,10 +114,11 @@ def install_runner_bindings(wtime_root):
                        + (ROOT / "support/affinity.goose").read_text()
                        + (ROOT / "support/scheduler_x64.goose").read_text()
                        + (ROOT / "support/fast_x64.goose").read_text())
-    # The pinned x64 launcher's context is 1024 bytes. Reserve its last
-    # word for private mapping metadata and 960..999 for workers. Assert the layout on each build.
+    # The pinned x64 launcher's context is 1024 bytes. Reserve 920, 952, 1000
+    # for the single-slot shared-region cache, 960..999 for workers, 1008 for
+    # CPUID flags, and 1016 for private mapping metadata. Assert the layout on each build.
     host = (aot / "x64_host.goose").read_text()
-    if "OWNER_CONTROL: i32 = 944;" not in host or "1016" in host:
+    if "OWNER_CONTROL: i32 = 944;" not in host or any(f"= {s};" in host for s in ("920", "952", "1000", "1016")):
         raise SystemExit("unexpected private context layout")
     # Match the same signature at admission, support selection and binding.
     for file, edits in {
@@ -124,10 +128,10 @@ def install_runner_bindings(wtime_root):
         ],
         "x64_vreg.goose": [
             ('    let cs = cold_stubs;',
-             '    if gl_vreg_step(a, vs, m, ip, ins_end, offsets, func_lbls) { return true, ip + 1; }\n    let cs = cold_stubs;'),
+             '    let gl_ok, gl_next = gl_vreg_step(a, vs, m, ip, ins_end, offsets, func_lbls);\n    if gl_ok { return true, gl_next; }\n    let cs = cold_stubs;'),
         ],
         "x64_asm.goose": [
-            ('platform_call: i64 = -1,', 'platform_call: i64 = -1, gl_restart: i64 = -1, gl_fma64_idx: i64 = -1, gl_fma32_idx: i64 = -1, gl_shared_idx: i64 = -1, gl_rcopy_lbl: i64 = -1, gl_rcopy_emitted: bool = false,'),
+            ('platform_call: i64 = -1,', 'platform_call: i64 = -1, gl_restart: i64 = -1, gl_fma64_idx: i64 = -1, gl_fma32_idx: i64 = -1, gl_shared_idx: i64 = -1, gl_socket_idx: i64 = -1, gl_rcopy_lbl: i64 = -1, gl_rcopy_emitted: bool = false, gl_sload_slow_lbl: i64 = -1, gl_sstore_slow_lbl: i64 = -1, gl_shared_slow_emitted: bool = false, gl_fma64_slow_lbl: i64 = -1, gl_fma32_slow_lbl: i64 = -1,'),
         ],
         "x64_codegen.goose": [
             ('let entry_lbl = x64_new_label(a);', """let entry_lbl = x64_new_label(a);
@@ -137,9 +141,10 @@ def install_runner_bindings(wtime_root):
             if imp.kind == wdec::ImportKindTag.Func || imp.kind == wdec::ImportKindTag.ExactFunc {
                 let gl_b = gl_binding(m,imp);
                 if gl_b == "gl_spawn" && a.gl_restart < 0 { a.gl_restart = x64_new_label(a); }
-                else if gl_b == "gl_fma64" { a.gl_fma64_idx = gl_fn_idx; }
-                else if gl_b == "gl_fma32" { a.gl_fma32_idx = gl_fn_idx; }
-                else if wdec::mod_slice(m, imp.module_span) == "env" && wdec::mod_slice(m, imp.name_span) == "gl_shared" && gl_signature(m, imp.type_idx, "wwwww", "w") { a.gl_shared_idx = gl_fn_idx; }
+                else if gl_b == "gl_fma64" { a.gl_fma64_idx = gl_fn_idx; if a.gl_fma64_slow_lbl < 0 { a.gl_fma64_slow_lbl = x64_new_label(a); } }
+                else if gl_b == "gl_fma32" { a.gl_fma32_idx = gl_fn_idx; if a.gl_fma32_slow_lbl < 0 { a.gl_fma32_slow_lbl = x64_new_label(a); } }
+                else if wdec::mod_slice(m, imp.module_span) == "env" && wdec::mod_slice(m, imp.name_span) == "gl_shared" && gl_signature(m, imp.type_idx, "wwwww", "w") { a.gl_shared_idx = gl_fn_idx; if a.gl_sload_slow_lbl < 0 { a.gl_sload_slow_lbl = x64_new_label(a); a.gl_sstore_slow_lbl = x64_new_label(a); } }
+                else if wdec::mod_slice(m, imp.module_span) == "env" && wdec::mod_slice(m, imp.name_span) == "wt_socket" && gl_signature(m, imp.type_idx, "wwwww", "w") { a.gl_socket_idx = gl_fn_idx; }
                 else if wdec::mod_slice(m, imp.module_span) == "env" && wdec::mod_slice(m, imp.name_span) == "gl_region_copy" && gl_signature(m, imp.type_idx, "wwwww", "w") && a.gl_rcopy_lbl < 0 { a.gl_rcopy_lbl = x64_new_label(a); }
                 gl_fn_idx += 1;
             }
@@ -156,7 +161,9 @@ def install_runner_bindings(wtime_root):
             ('if command >= 0 { x64_ret(a); x64_bind(a,command); }',
              'if command >= 0 { x64_ret(a); x64_bind(a,command); }\n    gl_dispatch(a,m,func_lbls,trap_lbl,exit_lbl);'),
             ('x64_add_ri(a, true, R14, 1024);      // globals at R14',
-             'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,1016,0);\n    gl_probe_fma(a);'),
+             'x64_add_ri(a, true, R14, 1024);      // globals at R14\n    x64_mov_mi32(a,true,R15,920,0);\n    x64_mov_mi32(a,true,R15,952,0);\n    x64_mov_mi32(a,true,R15,1000,0);\n    x64_mov_mi32(a,true,R15,1016,0);\n    gl_probe_fma(a);'),
+            ('if a.implicit_guards { x64_install_guard_sigsegv(a, trap_lbl); }',
+             'if a.implicit_guards {\n        let skip_sig = x64_new_label(a);\n        x64_mov_rm(a,true,RAX,R15,968);\n        x64_test_rr(a,true,RAX,RAX);\n        x64_jcc(a,CC_NE,skip_sig);\n        x64_install_guard_sigsegv(a, trap_lbl);\n        x64_bind(a,skip_sig);\n    }'),
             ('&& mod_name == "env" && process_import(name) { return true; }',
              '&& ((mod_name == "env" && process_import(name)) || gl_binding(m, imp).len != 0) { return true; }'),
             ('if wdec::mod_slice(m, imp.module_span) == "env" && process_import(wdec::mod_slice(m, imp.name_span)) {',

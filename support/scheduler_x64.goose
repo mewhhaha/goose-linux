@@ -107,9 +107,14 @@ fn gl_dispatch(a: X64Asm&, m: const wdec::Module&, functions: const i64[:], fail
     x64_shift_imm(a,true,4,RCX,5);  // (index-1)*32
     x64_add_rr(a,true,RCX,RDI);
     x64_mov_mi32(a,true,RCX,24,1);  // slot+24 = 1 (exiting cleanly)
+    x64_mov_rr(a,true,RCX,RDI);
     x64_add_ri(a,true,RDI,4080);
-    // lock add dword [rdi], 1 -> f0 83 07 01
+    // lock add dword [rdi], 1 -> f0 83 07 01 (also acts as full memory barrier before reading waiters)
     a.code.append([0xf0,0x83,0x07,0x01]);
+    // Skip futex_wake syscall if no parent waiter is registered at base+4088.
+    x64_mov_rm(a,true,RAX,RCX,4088);
+    x64_test_rr(a,true,RAX,RAX);
+    x64_jcc(a,CC_E,no_state);
     // futex(rdi, FUTEX_WAKE=1, INT32_MAX, 0, 0, 0)
     x64_mov_ri32(a,RSI,1);
     x64_mov_ri32(a,RDX,2147483647);
