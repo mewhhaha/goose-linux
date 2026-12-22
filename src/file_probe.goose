@@ -15,6 +15,25 @@ fn report(n: i64, rc: i64) {
     write_stdout(line);
 }
 
+// Exercises inline gl_ofd when a computed byte offset (123 + slot) can be
+// volatile-pinned in RDI right across argument placement with handle - 1.
+struct SlotPin {
+    file: linux::File = linux::File {},
+    slot: i64 = -1,
+}
+
+fn acquire_slot(p: SlotPin&, slot: i64) -> i64 {
+    let rc = linux::lock_shared(p.file, 123 + slot, 1);
+    if rc == 0 { p.slot = slot; }
+    return rc;
+}
+
+fn release_slot(p: SlotPin&) -> i64 {
+    if p.slot >= 0 && linux::unlock(p.file, 123 + p.slot, 1) != 0 { return -1; }
+    p.slot = -1;
+    return 0;
+}
+
 fn main() {
     var dir = linux::Directory {};
     var file = linux::File {};
@@ -46,6 +65,26 @@ fn main() {
             var other = linux::File {};
             if linux::open_file(dir, "db", other) != 0 { exit(4); }
             let rc = linux::lock_exclusive(other, RESERVED, 1);
+            if linux::close(other) != 0 { exit(5); }
+            report(0, rc);
+        }
+        else if cmd == "slot_unlock" {
+            var other = linux::File {};
+            if linux::open_file(dir, "db", other) != 0 { exit(4); }
+            var rc: i64 = 0;
+            for s in 5 {
+                var p = SlotPin { file: file, slot: -1 };
+                rc = acquire_slot(p, s);
+                if rc != 0 { break; }
+                let busy = linux::lock_exclusive(other, 123 + s, 1);
+                if busy != -11 { rc = -100 - s; break; }
+                rc = release_slot(p);
+                if rc != 0 { break; }
+                let free_rc = linux::lock_exclusive(other, 123 + s, 1);
+                if free_rc != 0 { rc = -200 - s; break; }
+                let un_rc = linux::unlock(other, 123 + s, 1);
+                if un_rc != 0 { rc = -300 - s; break; }
+            }
             if linux::close(other) != 0 { exit(5); }
             report(0, rc);
         }

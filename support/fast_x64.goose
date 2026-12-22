@@ -1427,8 +1427,9 @@ fn gl_match_env_import(
 }
 
 // Move up to 5 popped VVal arguments into fixed scratch registers without
-// flushing unrelated gp_const locals and breaking cycles via a free scratch
-// register (1-uop mov) before falling back to xchg.
+// flushing unrelated gp_const locals, tracking both VK_REG and register-pinned
+// VK_LOCAL sources (including volatile-pinned RDI/R11 in wtime v0.18.33) in the
+// parallel-move graph and breaking cycles via a free scratch register first.
 fn gl_vreg_place_args(
     a: X64Asm&,
     vs: X64VState&,
@@ -1450,13 +1451,17 @@ fn gl_vreg_place_args(
         if args[i].kind == VK_REG {
             src_r[i] = args[i].reg as! i8;
             if args[i].reg == dsts[i] { done_m[i] = true; }
+        } else if args[i].kind == VK_LOCAL && vs.local_reg[args[i].local_idx] >= 0 {
+            let lr = vs.local_reg[args[i].local_idx];
+            src_r[i] = lr;
+            if lr == (dsts[i] as! i8) { done_m[i] = true; }
         } else {
             done_m[i] = true;
         }
     }
     let scratch_pool: u8[5] = [RAX, RCX, RDX, RDI, R11];
     let pool_n: i64 = if clobber_r11 { 5 } else { 4 };
-    for _ in 0..10 {
+    for _ in 0..16 {
         var all_done = true;
         for i in 0..n_args { if !done_m[i] { all_done = false; } }
         if all_done { break; }
@@ -1476,7 +1481,7 @@ fn gl_vreg_place_args(
             }
         }
         if !moved {
-            // Try breaking the cycle with any unused scratch register first.
+            // Try breaking a cycle with any unused scratch register first.
             var free_r: i8 = -1;
             for pi in 0..pool_n {
                 let cand = scratch_pool[pi] as! i8;
@@ -1486,8 +1491,15 @@ fn gl_vreg_place_args(
                 }
                 if !in_use { free_r = cand; break; }
             }
+            // Only pick a source strictly inside a remaining cycle (src_r[i] == dsts[m]
+            // for some !done_m[m]), never a callee-saved or already-placed register.
             for i in 0..n_args {
                 if done_m[i] { continue; }
+                var on_cycle = false;
+                for m in 0..n_args {
+                    if !done_m[m] && (dsts[m] as! i8) == src_r[i] { on_cycle = true; break; }
+                }
+                if !on_cycle { continue; }
                 if free_r >= 0 {
                     x64_mov_rr(a, true, free_r as! u8, src_r[i] as! u8);
                     src_r[i] = free_r;
@@ -1498,10 +1510,14 @@ fn gl_vreg_place_args(
                     a.code.push(0x87);
                     x64_modrm_reg(a, ra, rb);
                     for j in 0..n_args {
-                        if !done_m[j] && j != i && src_r[j] == (rb as! i8) {
-                            src_r[j] = ra as! i8;
-                            if ra == dsts[j] { done_m[j] = true; }
-                            break;
+                        if !done_m[j] && j != i {
+                            if src_r[j] == (rb as! i8) {
+                                src_r[j] = ra as! i8;
+                                if ra == dsts[j] { done_m[j] = true; }
+                            } else if src_r[j] == (ra as! i8) {
+                                src_r[j] = rb as! i8;
+                                if rb == dsts[j] { done_m[j] = true; }
+                            }
                         }
                     }
                     src_r[i] = rb as! i8;
@@ -1516,13 +1532,9 @@ fn gl_vreg_place_args(
             if args[i].imm == 0 { x64_xor_rr(a, false, dsts[i], dsts[i]); }
             else if args[i].imm <= 0x7fffffff { x64_mov_ri32(a, dsts[i], args[i].imm as! u32); }
             else { x64_mov_ri64(a, dsts[i], args[i].imm); }
-        } else if args[i].kind == VK_LOCAL {
-            let lr = vs.local_reg[args[i].local_idx];
-            if lr >= 0 { x64_mov_rr(a, true, dsts[i], lr as! u8); }
-            else {
-                vs_gpconst_flush_local(a, vs, offsets, args[i].local_idx);
-                x64_mov_rm(a, true, dsts[i], RBP, vs_ldisp(vs, offsets, args[i].local_idx));
-            }
+        } else if args[i].kind == VK_LOCAL && vs.local_reg[args[i].local_idx] < 0 {
+            vs_gpcache_flush_local(a, vs, offsets, args[i].local_idx);
+            x64_mov_rm(a, true, dsts[i], RBP, vs_ldisp(vs, offsets, args[i].local_idx));
         }
     }
     vs.live_mask = 0;
@@ -1572,10 +1584,11 @@ fn gl_vreg_shared(
     }
 
     // Place needed arguments into fixed scratch registers: RDX=token, RCX=offset, R11=value.
+    // Always evict R11 because the cold slow-path call clobbers all volatile registers.
     let n_args: i64 = if op_imm == 3 { 3 } else { 2 };
     var args: VVal[3] = [v_tok, v_off, v_val];
     let dsts: u8[3] = [RDX, RCX, R11];
-    gl_vreg_place_args(a, vs, offsets, args, dsts, n_args, op_imm == 3);
+    gl_vreg_place_args(a, vs, offsets, args, dsts, n_args, true);
 
     // Fast-path straight-line fallthrough; only call out-of-line slow stub on cache miss/error.
     // RDI is free here (inputs are RDX=token, RCX=offset, R11=value).

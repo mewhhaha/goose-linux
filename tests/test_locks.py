@@ -73,6 +73,7 @@ class Locks(unittest.TestCase):
 
     def test_goose_writer(self):
         self.g.check("badlock", -errno.EINVAL)
+        self.g.check("slot_unlock")
         self.g.check("shared")
         self.g.check("reserve")
         self.g.check("reserved")  # query excludes the calling open description
