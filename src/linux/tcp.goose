@@ -75,13 +75,13 @@ fn socket_error(fd: i64) -> i64 {
     return linuxabi::socket(linuxabi::ERROR, fd, 0, empty);
 }
 
-fn read(fd: i64, data: u8[:]) -> i64 {
+inline fn read(fd: i64, data: u8[:]) -> i64 {
     if !valid_fd(fd) { return BAD_FD; }
     var empty: u8[0] = [];
     return recv(fd, data, empty);
 }
 
-fn write(fd: i64, data: const u8[:]) -> i64 {
+inline fn write(fd: i64, data: const u8[:]) -> i64 {
     if !valid_fd(fd) { return BAD_FD; }
     return send(fd, data, "");
 }
