@@ -77,7 +77,7 @@ def link_host(work, tree, goosew, bootstrap, opt, entry, *, lower=None):
     cache.mkdir(exist_ok=True)
 
     def flags(name):
-        return ["--target","wasm-direct","--wasm-memory64","--wasm-max-pages","4194304",
+        return ["--target","wasm-direct","--wasm-memory64","--wasm-fixed-regions","--wasm-max-pages","4194304",
                 "--cache-dir",str(cache),opt,"-o",str(work/name)]
 
     wt.build_linux_host(str(goosew), flags("worker.wasm"), entry)

@@ -122,7 +122,7 @@ def compile_host(work, restart, bridge=False, event=False, *, server=None, lower
     cache.mkdir()
 
     def flags(name, pages):
-        return ["--target", "wasm-direct", "--wasm-memory64", "--wasm-max-pages", str(pages),
+        return ["--target", "wasm-direct", "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", str(pages),
                 "--cache-dir", str(cache), build.OPT, "-o", str(work/name)]
 
     w.build_linux_host(goosew, flags("native.wasm", 4194304), "guest/dd_host.goose")
