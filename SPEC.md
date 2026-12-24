@@ -306,7 +306,7 @@ Require exact signatures, including goose.packet_alloc and goose.worker
 for spawning. Every binding is restricted to trusted application builds.
 See [scheduler_x64.goose](support/scheduler_x64.goose) for the ABI.
 
-* Context words 960 through 992 hold the scheduler pointer, spawn source,
+* Context words 840 through 864 hold the scheduler pointer, spawn source,
   worker ID, length and staging index. A clone inherits the spawn source
   by copy on write. The child resets its stack and mapping registry and
   reruns Wasm initialization with fresh linear memory. Copy the packet into
