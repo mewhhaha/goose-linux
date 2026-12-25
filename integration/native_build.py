@@ -21,7 +21,12 @@ def prepare_driver(src, tree):
     # Start at the standalone _start export exactly once, with no DSO init.
     linker = tree / "src/c_api_link.goose"
     text = linker.read_text()
-    text = text[:text.index("    for ex in m.exports")] + text[text.index("    check(wval::validate_module"):]
+    text = text[:text.index("    for ex in m.exports")] + text[text.index("    check(wval::validate_"):]
+    # Up to v0.18.52 the validator call here does not record operand widths, so
+    # a dropped 128-bit call result shifted the values below it on the stack.
+    text = text.replace("wval::validate_module(m,", "wval::validate_for_codegen(m,")
+    if text.count("wval::validate_for_codegen(m,") != 1:
+        raise ValueError("Review the validator call in c_api_link.goose")
     linker.write_text(text[:text.index("    // Only the public library")] + '''
     check(waot::compile_x64_with_linker(m,false,true,NUMBERS,PROCESS,&pgo,out,
         "","",false,waot::c_binding));
