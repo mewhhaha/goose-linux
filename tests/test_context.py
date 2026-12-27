@@ -22,6 +22,12 @@ class PrivateContext(unittest.TestCase):
             ("GL_RESERVED", 888, 16), ("GL_FEATURES", 1008, 8),
             ("GL_REGISTRY", 1016, 8)))
 
+    def test_december_collision(self):
+        claims = tuple((name, 1000 if name == "GL_HTTPS_SCRATCH" else offset, size)
+                       for name, offset, size in build.PRIVATE_CONTEXT)
+        with self.assertRaisesRegex(SystemExit, "overlap at byte 1000 for GL_HTTPS_SCRATCH"):
+            build.private_constants(claims)
+
     def test_bad_owner(self):
         for field in [("GL_X", 884, 4), ("GL_X", 876, 8), ("GL_X", 880, 8),
                       ("GL_X", 1000, 8), ("GL_X", 1016, 16), ("GL_X", 1024, 8),
@@ -38,6 +44,10 @@ class PrivateContext(unittest.TestCase):
             ("scheduler", "x64_mov_rm(a,false,RAX,R15,GL_FEATURES);"),
             ("fast", "x64_mov_rm(a,true,RAX,R15,GL_REGISTRY-1);"),
             ("https", "x64_mov_rm(a,true,RAX,R15,1000);"),
+            ("https", "x64_mov_rm(a,true,RAX,R15,880);"),
+            ("https", "x64_mov_rm(a,true,RAX,R15,FILE_BUFFER);"),
+            ("https", "x64_mov_rm(a,true,RAX,R15,GL_REGISTRY);"),
+            ("https", "x64_mov_mr(a,false,R15,GL_HTTPS_SCRATCH,RAX);"),
             ("https", "x64_mov_mr(a,true,R15,DIR_COUNT,RAX);"),
             ("https", "x64_mov_mr(a,true,R15,884,RAX);"),
             ("https", "x64_mov_mr(a,true,R15,880 + 0,RAX);"),
@@ -49,7 +59,11 @@ class PrivateContext(unittest.TestCase):
             with self.subTest(code=code), self.assertRaisesRegex(SystemExit, "context access"):
                 build.check_context_uses(owner, code)
         build.check_context_uses("scheduler", "x64_mov_rm(a,false,RAX,R15,GL_WORKER_LEN+4);")
-        build.check_context_uses("https", "x64_mov_mr(a,true,R15,880,RAX); // 1000")
+        build.check_context_uses("https", "x64_mov_mr(a,true,R15,GL_HTTPS_SCRATCH,RAX); // 1000")
+        build.check_context_uses("https", "x64_mov_rm(a,false,RAX,R15,GL_FEATURES);")
+        build.check_context_uses("https", "x64_mov_mr(a,true,R15,880,RAX);", legacy_https=True)
+        with self.assertRaisesRegex(SystemExit, "context access"):
+            build.check_context_uses("https", "x64_mov_mr(a,true,R15,1000,RAX);", legacy_https=True)
 
 
 class Installer(unittest.TestCase):
@@ -123,6 +137,11 @@ class Installer(unittest.TestCase):
 
 if __name__ == "__main__":
     ROOTS = [Path(p) for p in sys.argv[1:]]
-    if not ROOTS:
-        sys.exit("usage: python3 -B tests/test_context.py WTIME_ROOT [WTIME_ROOT ...]")
-    unittest.main(argv=sys.argv[:1], verbosity=2)
+    if ROOTS:
+        unittest.main(argv=sys.argv[:1], verbosity=2)
+    else:
+        build.OUT.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=build.OUT) as tmp:
+            build.unpack(Path(tmp))
+            ROOTS = [Path(tmp) / f"wtime-{build.REV}"]
+            unittest.main(argv=sys.argv[:1], verbosity=2)

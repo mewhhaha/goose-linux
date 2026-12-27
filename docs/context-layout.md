@@ -47,9 +47,12 @@ The approved operand list applies to the simple single-line private snippets.
 It does not interpret arbitrary Goose, follow derived pointers or decode raw
 machine instructions. Review these separately. A downstream installer runs
 after install_runner_bindings. Its changes are outside the initial digest.
-The HTTPS integration test checks the new R15 instructions from the real
-downstream hook. Future consumers should use the GL_HTTPS_* constants and
-validate their own additions before compiling.
+The HTTPS installer must check its emitter and clock hook with
+`check_context_uses("https", source)` before writing. Use GL_HTTPS_VDSO,
+GL_HTTPS_SCRATCH and GL_FEATURES. Only the integration probe for older
+snapshots opts into the legacy numeric operands. Both modes reject 1000.
+Run `python3 -B tests/test_context.py` without arguments for the pinned
+installer and collision tests.
 
 ## Reproduce
 
