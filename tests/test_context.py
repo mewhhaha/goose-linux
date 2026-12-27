@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
@@ -27,6 +28,34 @@ class PrivateContext(unittest.TestCase):
                        for name, offset, size in build.PRIVATE_CONTEXT)
         with self.assertRaisesRegex(SystemExit, "overlap at byte 1000 for GL_HTTPS_SCRATCH"):
             build.private_constants(claims)
+
+    def test_worker_word_swaps(self):
+        # The same bytes remain occupied, but scheduler.goose writes relative
+        # to GL_STATE and would still use +8, +16 and +24.
+        for worker in (840, 848, 856, 864):
+            swap = {worker: 880, 880: worker}
+            claims = [(name, swap.get(start, start), size)
+                      for name, start, size in build.PRIVATE_CONTEXT]
+            with self.subTest(worker=worker), self.assertRaisesRegex(SystemExit, "gl_runtime"):
+                build.private_constants(claims)
+
+    def test_inline_uses(self):
+        frame = '''else if name == "gl_runtime" {
+            x64_mov_rm(a,true,RAX,R15,SAVED_CTX);
+            x64_add_ri(a,true,RAX,GL_STATE);
+            host_return(a,0,true);
+        }'''
+        build.check_inline_context([frame])
+        # Clearing the registry at restart is legal. Returning its address
+        # through gl_runtime instead of gl_slot is not.
+        build.check_inline_context(["x64_mov_mi32(a,true,R15,GL_REGISTRY,0);"])
+        with self.assertRaisesRegex(SystemExit, "inline context"):
+            build.check_inline_context([frame.replace("GL_STATE", "GL_REGISTRY")])
+        for bad in ("884", "880 + 0", "GL_HTTPS_SCRATCH", "FILE_BUFFER"):
+            for snippet in (frame.replace("GL_STATE", bad),
+                            f"x64_mov_mi32(a,true,R15,{bad},0);"):
+                with self.subTest(code=snippet), self.assertRaisesRegex(SystemExit, "inline context"):
+                    build.check_inline_context([snippet])
 
     def test_bad_owner(self):
         for field in [("GL_X", 884, 4), ("GL_X", 876, 8), ("GL_X", 880, 8),
@@ -71,16 +100,20 @@ class Installer(unittest.TestCase):
         if not ROOTS:
             self.skipTest("run this script with wtime roots for installer checks")
 
+    def copy_tree(self, root, tree):
+        aot = tree / "src/aot"
+        shutil.copytree(root / "src/aot", aot)
+        script = root / "scripts/x64_context.py"
+        if script.exists():
+            (tree / "scripts").mkdir()
+            shutil.copy(script, tree / "scripts")
+        return aot
+
     def test_installer(self):
         for root in ROOTS:
             with self.subTest(root=root), tempfile.TemporaryDirectory() as tmp:
                 tree = Path(tmp)
-                aot = tree / "src/aot"
-                shutil.copytree(root / "src/aot", aot)
-                script = root / "scripts/x64_context.py"
-                if script.exists():
-                    (tree / "scripts").mkdir()
-                    shutil.copyfile(script, tree / "scripts" / script.name)
+                aot = self.copy_tree(root, tree)
                 build.install_runner_bindings(tree)
                 host = (aot / "x64_host.goose").read_text()
                 asm = (aot / "x64_asm.goose").read_text()
@@ -102,6 +135,29 @@ class Installer(unittest.TestCase):
                     self.assertIn("RDI,FILE_BUFFER-", proc)
                 with self.assertRaisesRegex(SystemExit, "unreviewed"):
                     build.install_runner_bindings(tree)
+
+    def test_inline_reject_before_write(self):
+        original = build.check_inline_context
+
+        def corrupt(snippets):
+            self.assertTrue(any("R15,GL_STATE,0" in s for s in snippets))
+            original([s.replace("R15,GL_STATE,0", "R15,884,0") for s in snippets])
+
+        for root in ROOTS:
+            with self.subTest(root=root), tempfile.TemporaryDirectory() as tmp:
+                tree = Path(tmp)
+                aot = self.copy_tree(root, tree)
+                before = build.context_digest(aot)
+                with patch.object(build, "check_inline_context", corrupt):
+                    with self.assertRaisesRegex(SystemExit, "inline context"):
+                        build.install_runner_bindings(tree)
+                self.assertEqual(build.context_digest(aot), before)
+                script = tree / "scripts/x64_context.py"
+                if script.exists():
+                    script.write_text("raise AssertionError('unreviewed generator executed')")
+                    with self.assertRaisesRegex(SystemExit, "unreviewed wtime context generator"):
+                        build.install_runner_bindings(tree)
+                    self.assertEqual(build.context_digest(aot), before)
 
     def test_reject_before_write(self):
         changes = [
