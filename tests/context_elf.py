@@ -58,9 +58,10 @@ def exercise(stage, tree, stock, https):
         files = [tree / f"src/aot/x64_{part}.goose" for part in ("process", "host")]
         original = [Counter(path.read_text().splitlines()) for path in files]
         native.install_file_equal(tree)
+        legacy = "GL_HTTPS_SCRATCH" not in files[0].read_text()
         for path, before in zip(files, original):
             added = Counter(path.read_text().splitlines()) - before
-            build.check_context_uses("https", "\n".join(added))
+            build.check_context_uses("https", "\n".join(added), legacy_https=legacy)
     spec = importlib.util.spec_from_file_location("wt", tree / "scripts/build.py")
     wt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wt)
@@ -128,7 +129,7 @@ def main():
     parser.add_argument("--wtime", type=Path, help="copy an explicit checkout instead of the pin")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--stock", action="store_true")
-    group.add_argument("--https", type=Path, help="trusted goose-https checkout at 6e51643")
+    group.add_argument("--https", type=Path, help="trusted goose-https checkout")
     args = parser.parse_args()
     build.OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build.OUT) as tmp:

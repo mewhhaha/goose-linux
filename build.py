@@ -101,22 +101,24 @@ def private_constants(fields):
     return "".join(declarations)
 
 
-def check_context_uses(owner, source):
+def check_context_uses(owner, source, *, legacy_https=False):
     """Private snippets use one simple instruction per line involving R15.
     Reject unknown forms instead of guessing at arithmetic or register aliases.
     This convention is for the small extension surface, not arbitrary wtime.
     """
-    offsets = {name: str(start) for name, start, _ in PRIVATE_CONTEXT}
     # Each entry specifies an allowed displacement and operand width in bytes.
     allowed = {
         "fast": {("GL_FEATURES", 4), ("GL_FEATURES", 8), ("GL_REGISTRY", 8)},
         "scheduler": {("GL_STATE", 8), ("GL_STARTUP_PTR", 8), ("GL_WORKER_LEN", 4),
                       ("GL_WORKER_LEN+4", 4), ("GL_WORKER_INDEX", 8)},
-        "https": {(offsets["GL_HTTPS_VDSO"], 8), (offsets["GL_HTTPS_SCRATCH"], 8),
-                  (offsets["GL_FEATURES"], 8), (offsets["GL_FEATURES"], 4),
-                  ("DIR_COUNT", 8), ("DIR_FDS", 8)},
+        "https": {("GL_HTTPS_VDSO", 8), ("GL_HTTPS_SCRATCH", 8),
+                  ("GL_FEATURES", 8), ("GL_FEATURES", 4), ("DIR_COUNT", 8), ("DIR_FDS", 8)},
         "other": set(),
     }[owner]
+    if owner == "https" and legacy_https:
+        # Only the integration probe for older HTTPS snapshots uses literals.
+        offsets = {name: str(start) for name, start, _ in PRIVATE_CONTEXT}
+        allowed = {(offsets.get(name, name), width) for name, width in allowed}
     frame = {
         "x64_push(a,R15);", "x64_pop(a,R15);",
         "x64_mov_rm(a,true,R12,R15,SAVED_BASE);", "x64_mov_rm(a,true,R13,R15,SAVED_SIZE);",
