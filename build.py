@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
 OPT = os.getenv("GOOSE_OPT", "-O2")
-GOOSE = "goose-to-wasm-v2026.6-34-linux-x64"
+GOOSE = "goose-to-wasm-v2026.6-35-linux-x64"
 REV = "c118bd549944847a07dacbefd1b75d8fac87faef"
 ARCHIVES = [
-    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-34/{GOOSE}.tar.gz",
-     "9abc61139cf2efe3eeb2a1800fade9225e68623037ec4792c837dda31b7f15a9"),
+    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-35/{GOOSE}.tar.gz",
+     "3031d5fd6b13976c18bf4c27ea1fca973a9f5c173fd15617305a548939081695"),
     ("https://github.com/mewhhaha/wtime/releases/download/v0.18.59/"
      "wtime-aot-v0.18.59-x86_64-unknown-linux-gnu.tar.gz",
      "c3d6761af1bf893e35b3472561c90de052fa955bb7d544d31615cef5c7e2bdec"),
