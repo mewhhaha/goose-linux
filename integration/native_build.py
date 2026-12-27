@@ -27,11 +27,13 @@ def prepare_driver(src, tree):
     text = text.replace("wval::validate_module(m,", "wval::validate_for_codegen(m,")
     if text.count("wval::validate_for_codegen(m,") != 1:
         raise ValueError("Review the validator call in c_api_link.goose")
-    linker.write_text(text[:text.index("    // Only the public library")] + '''
+    # Since v0.18.54 the linker also takes the step that compiles pieces.
+    pieces = "fn x64_no_pieces(" in (tree / "src/aot/x64_codegen.goose").read_text()
+    linker.write_text(text[:text.index("    // Only the public library")] + f'''
     check(waot::compile_x64_with_linker(m,false,true,NUMBERS,PROCESS,&pgo,out,
-        "","",false,waot::c_binding));
-    if !write_file_atomic(argv[2],out) { exit(1); }
-}
+        "","",false,{"waot::x64_no_pieces," if pieces else ""}waot::c_binding));
+    if !write_file_atomic(argv[2],out) {{ exit(1); }}
+}}
 ''')
     dest = tree / "src/guest"
     shutil.copytree(src / "guest", dest)
