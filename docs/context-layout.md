@@ -38,11 +38,19 @@ The digest covers relative names and contents of every .goose file under
 that directory. Even unrelated edits require approval of a new source digest.
 Use build.context_digest(path) only after review. Keep the two legacy entries
 as long as integration/native_build.py or other consumers require them.
-The layout-v1 entry corresponds to the companion wtime patch. It also checks
-the generator bytes. No change to a released archive is needed.
+The layout-v1 entries cover wtime 708acee and fc96bfa. The latter adds
+wt_lanes_renew without changing context access. The installer checks the
+generator bytes for both the original and the indexed-writer checks.
+The release archive and the 56-grant limit stay unchanged.
 
-Validate private emitter operands before writing. A packed 32-bit load at
-GL_WORKER_LEN+4 is valid. A 64-bit load there would reach into GL_WORKER_INDEX.
+Validate private emitter operands before writing. This includes the inline
+startup and restart instructions, and the SAVED_CTX loads and pointer offsets
+for gl_runtime and gl_slot. Keep all four scheduler words consecutive in the
+order shown above. A swap with HTTPS scratch would still cover every byte
+but would break the scheduler's relative stores.
+
+A packed 32-bit load at GL_WORKER_LEN+4 is valid. A 64-bit load there would
+reach into GL_WORKER_INDEX.
 The approved operand list applies to the simple single-line private snippets.
 It does not interpret arbitrary Goose, follow derived pointers or decode raw
 machine instructions. Review these separately. A downstream installer runs
@@ -57,8 +65,8 @@ installer and collision tests.
 ## Reproduce
 
 Run from goose-linux. WTIME_PIN and WTIME_OLD are clean trees at c118bd54
-and b7bbde58. WTIME_NEW includes the companion patch. HTTPS is goose-https
-at 6e51643. Use trusted checkouts because the tests import their builders.
+and b7bbde58. WTIME_NEW is wtime fc96bfa with the indexed-writer check. HTTPS is
+goose-https at 9e1262e. Use trusted checkouts because the tests import their builders.
 
 ```sh
 python3 -B tests/test_context.py "$WTIME_PIN" "$WTIME_OLD" "$WTIME_NEW"
@@ -74,5 +82,7 @@ done
 
 The native probe checks the last granted key, a denied key, overflow exit 2,
 repeated reads larger than the 8192-byte inline buffer, and a worker round
-trip in private builds. With HTTPS it checks equality, a difference in the
-second 64 KiB chunk and a trailing byte using a seekable stdin file.
+trip in private builds with zero and 56 grants. A launch with 57 grants
+must exit with status 2 and no worker output. With HTTPS it checks equality,
+a difference in the second 64 KiB chunk and a trailing byte using a seekable
+stdin file.

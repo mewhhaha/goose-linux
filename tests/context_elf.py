@@ -103,11 +103,14 @@ def exercise(stage, tree, stock, https):
     payload = stage / "payload"
     payload.write_bytes(b"A"*131072 + b"Z")
     limit = 64 if stock else 56
-    for n in (limit-1, limit, limit+1):
+
+    def grants(n):
         keys = [f"GL_{i}" for i in range(n-1)] + ["GL_LAST"]
-        args = [item for key in keys for item in ("--allow-env", key)]
+        return [item for key in keys for item in ("--allow-env", key)]
+
+    for n in (limit-1, limit, limit+1):
         with payload.open("rb") as stream:
-            result = subprocess.run([exe, "--allow-files", ".", *args, "--"], cwd=stage,
+            result = subprocess.run([exe, "--allow-files", ".", *grants(n), "--"], cwd=stage,
                                     env={"GL_LAST": "visible", "GL_HIDDEN": "hidden"},
                                     stdin=stream, capture_output=True, timeout=10)
         expected = (0, b"ok\n", b"") if n <= limit else (2, b"", b"")
@@ -118,10 +121,16 @@ def exercise(stage, tree, stock, https):
     if not stock:
         worker = link(ROOT / "src/startup_probe.goose")
         data = bytes(range(251)) * 600
-        result = subprocess.run([worker], input=data, capture_output=True, timeout=10)
-        if result.returncode or result.stdout != data or result.stderr:
-            raise AssertionError((result.returncode, len(result.stdout), result.stderr))
-        print(build.OPT, "worker payload round trip", len(data), flush=True)
+        # Exercise the scheduler in the same process as the final ENV_KEYS
+        # store. A 57th pointer would land in gl_runtime's mapping word.
+        for n in (0, limit, limit + 1):
+            argv = [worker, *grants(n), "--"] if n else [worker]
+            result = subprocess.run(argv, input=data, capture_output=True, timeout=10)
+            expected = (0, data, b"") if n <= limit else (2, b"", b"")
+            if (result.returncode, result.stdout, result.stderr) != expected:
+                raise AssertionError((n, result.returncode, len(result.stdout), result.stderr))
+            print(build.OPT, "worker grants", n, "exit", result.returncode,
+                  "bytes", len(result.stdout), flush=True)
 
 
 def main():
