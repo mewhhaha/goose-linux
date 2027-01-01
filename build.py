@@ -15,16 +15,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
 OPT = os.getenv("GOOSE_OPT", "-O2")
-GOOSE = "goose-to-wasm-v2026.6-35-linux-x64"
-REV = "c118bd549944847a07dacbefd1b75d8fac87faef"
+GOOSE = "goose-to-wasm-v2026.6-37-linux-x64"
+REV = "1b8ec286c2f3dde52de5f1695e09805a59910c2b"
 ARCHIVES = [
-    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-35/{GOOSE}.tar.gz",
-     "3031d5fd6b13976c18bf4c27ea1fca973a9f5c173fd15617305a548939081695"),
-    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.59/"
-     "wtime-aot-v0.18.59-x86_64-unknown-linux-gnu.tar.gz",
-     "c3d6761af1bf893e35b3472561c90de052fa955bb7d544d31615cef5c7e2bdec"),
+    (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-37/{GOOSE}.tar.gz",
+     "20c57ea9def5ac68da7521bdf53628f5366e8768d2f73b4cd551da5e12e79f41"),
+    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.61/"
+     "wtime-aot-v0.18.61-x86_64-unknown-linux-gnu.tar.gz",
+     "c4983f7d27e3e46e32c82a49d00dee771cc86b3a91c55205e881f4ebd6b85ae9"),
     (f"https://codeload.github.com/mewhhaha/wtime/tar.gz/{REV}",
-     "d986024da6a819fd40d0b739bce0b68a7a0254eb2a68a8fe23dbdec14786f4de"),
+     "28342e6df63a6588f062a93d9f36fd058343aabafded8a03b809b05b80b9eb9b"),
 ]
 
 
@@ -56,6 +56,7 @@ CONTEXT_PINS = {
     # wtime #133 and the subsequent wt_lanes_renew change (#135).
     "a5d26189cabd4aa47f1b9df34eaaa66f1f99931e452e14992d2d3feae98b5625": "layout-v1",
     "1504acb9c53b804a5bec06d5fa18b5547010a09dbf39c41b0317a7f7ce039681": "layout-v1",
+    "039b7c84ced54a520ff62840114c6a32e947dfdffb8f20f71af9f7d15fc1a5b4": "layout-v1",  # v0.18.61
 }
 LAYOUT_SHAS = {
     "ab1c95fbf28a80f6bdf4894a58fec437ac223a223a055098f6cc0abf335a6017",
@@ -262,6 +263,8 @@ def install_runner_bindings(wtime_root):
     }"""
     text = text.replace(child, child + restart)
     enter = "    if host { host_enter(a); } else { support_enter(a, init); }" if hosted else "    support_enter(a, init);"
+    if "fn host_enter(a: X64Asm&, guest_free_r13:" in text:
+        enter = enter.replace("host_enter(a)", "host_enter(a, guest_free_r13)")
     # The process ABI carries values in 64-bit stack slots. Permit float
     # bits only for the two exact FMA aliases. Keep all other checks.
     call_edits = [
@@ -292,6 +295,9 @@ def install_runner_bindings(wtime_root):
     if "a.free_r13_r14 =" in cg_src and (
             "!needs_sup" not in nosup or cg_src.count("= !x64_optimize && can_free_r14_nosup &&") != 2):
         raise SystemExit("unexpected use of R13 or R14 for locals")
+    # Since v0.18.61 R13 is also free in modules with a support library when
+    # --unsafe-no-memory-checks is set. The bindings still check against it.
+    free_r13 = "    a.free_r13 = !a.free_r13_r14 && x64_trusted_memory &&"
     process_test = "(host && host_import(name)) || (!host && process_import(name))" if hosted else "process_import(name)"
     known = "(process_import(name) || host_import(name))" if hosted else "process_import(name)"
     group = 'group == "env" && !hosted && process_import(name)' if hosted else 'group == "env" && process_import(name)'
@@ -332,6 +338,8 @@ def install_runner_bindings(wtime_root):
             ('if wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name { continue; }',
              'if gl_binding(m, imp) != name && (name == "gl_expire" || name == "gl_pin_cpu" || name == "gl_fma64" || name == "gl_fma32" || wdec::mod_slice(m, imp.module_span) != "env" || wdec::mod_slice(m, imp.name_span) != name) { continue; }'),
     ]
+    if "a.free_r13 =" in cg_src:
+        cg_edits.append((free_r13, free_r13.replace("= ", "= !needs_sup && ")))
     if "implicit_guards" in cg_src:
         cg_edits.append((
             'if a.implicit_guards || a.implicit_guards64 { x64_install_guard_sigsegv(a, trap_lbl, fault_window); }',

@@ -19,7 +19,7 @@ word at 256 points back to the program. The library ABI has a separate layout.
 | 904–983 | wtime ENVP, PROGRAM, profile, written bytes, thread and owner control, host, fast dispatch, memory length, spare word |
 | 984–991 | wtime root grant cache |
 | 992–999 | wtime fork state |
-| 1000–1007 | wtime retained file buffer pointer in c118bd54, protected on the older pin too |
+| 1000–1007 | wtime retained file buffer pointer since c118bd54, protected on the older pin too |
 | 1008–1015 | one feature mask, Linux bits 0–1 followed by HTTPS bits 2–5 |
 | 1016–1023 | gl_slot mapping registry pointer, cleared at startup and child restart |
 
@@ -38,10 +38,12 @@ The digest covers relative names and contents of every .goose file under
 that directory. Even unrelated edits require approval of a new source digest.
 Use build.context_digest(path) only after review. Keep the two legacy entries
 as long as integration/native_build.py or other consumers require them.
-The layout-v1 entries cover wtime 708acee and fc96bfa. The latter adds
-wt_lanes_renew without changing context access. The installer checks the
-generator bytes for both the original and the indexed-writer checks.
-The release archive and the 56-grant limit stay unchanged.
+The layout-v1 entries cover wtime 708acee, fc96bfa and 1b8ec286 (v0.18.61,
+the current archive). The second adds wt_lanes_renew without changing context
+access. The third names the remaining literal offsets and can free R13 for
+locals, which the installer refuses in modules with a support library. The installer
+checks the generator bytes for both the original and the indexed-writer checks.
+The 56-grant limit stays unchanged.
 
 Validate private emitter operands before writing. This includes the inline
 startup and restart instructions, and the SAVED_CTX loads and pointer offsets
@@ -65,7 +67,7 @@ installer and collision tests.
 ## Reproduce
 
 Run from goose-linux. WTIME_PIN and WTIME_OLD are clean trees at c118bd54
-and b7bbde58. WTIME_NEW is wtime fc96bfa with the indexed-writer check. HTTPS is
+and b7bbde58. WTIME_NEW is wtime 1b8ec286 with the indexed-writer check. HTTPS is
 goose-https at 9e1262e. Use trusted checkouts because the tests import their builders.
 
 ```sh
