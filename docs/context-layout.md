@@ -38,10 +38,12 @@ The digest covers relative names and contents of every .goose file under
 that directory. Even unrelated edits require approval of a new source digest.
 Use build.context_digest(path) only after review. Keep the two legacy entries
 as long as integration/native_build.py or other consumers require them.
-The layout-v1 entries cover wtime 708acee, fc96bfa and 1b8ec286 (v0.18.61,
-the current archive). The second adds wt_lanes_renew without changing context
+The layout-v1 entries cover wtime 708acee, fc96bfa, 1b8ec286 (v0.18.61) and
+571fafc5 (v0.18.64, the current archive). The second adds wt_lanes_renew without changing context
 access. The third names the remaining literal offsets and can free R13 for
-locals, which the installer refuses in modules with a support library. The installer
+locals, which the installer refuses in modules with a support library. The fourth
+adds a SHA bit to HW_CAPS_SLOT and an exception arena of up to 256 MiB behind the
+globals. Its other new R15 uses belong to the library layout. The installer
 checks the generator bytes for both the original and the indexed-writer checks.
 The 56-grant limit stays unchanged.
 
@@ -67,7 +69,7 @@ installer and collision tests.
 ## Reproduce
 
 Run from goose-linux. WTIME_PIN and WTIME_OLD are clean trees at c118bd54
-and b7bbde58. WTIME_NEW is wtime 1b8ec286 with the indexed-writer check. HTTPS is
+and b7bbde58. WTIME_NEW is wtime 571fafc5 with the indexed-writer check. HTTPS is
 goose-https at 9e1262e. Use trusted checkouts because the tests import their builders.
 
 ```sh
